@@ -469,12 +469,19 @@ int run_automation(IPluginFactory *fac, const TUID cid, double rate, int block)
 	std::map<ParamID, int> seen;
 	int xg_count = 0;
 	const int32 count = a.ctrl->getParameterCount();
+	ParamID boost_id = kNoParamId;   // Output Gain（issue #242）。いちばん最後のはず
 	for (int32 i = 0; i < count; i++) {
 		ParamID id = 0;
 		ParameterInfo info{};
 		const std::string t = title_of(a.ctrl, i, id, info);
 		if (seen[id]++)
 			{ std::printf("NG: 番号 %u が重なっている\n", unsigned(id)); bad++; }
+		if (t == "Output Gain") {
+			boost_id = id;
+			std::printf("  Output Gain id %u 位置 %d / %d 既定 %g\n", unsigned(id), int(i), int(count), info.defaultNormalizedValue);
+			if (i != count - 1 || info.defaultNormalizedValue != 0.0 || !(info.flags & ParameterInfo::kCanAutomate))
+				{ std::printf("NG: Output Gain の位置か既定値かフラグが違う\n"); bad++; }
+		}
 		if (id >= 65536) {
 			xg_count++;
 			ids[t] = id;
@@ -504,6 +511,10 @@ int run_automation(IPluginFactory *fac, const TUID cid, double rate, int block)
 	show("B3 EQ Bass Freq", 12);
 	show("Master Tune", 0x400 + 55);
 	show("Master EQ Q 3", 7);
+	if (boost_id == kNoParamId) { std::printf("NG: Output Gain が無い\n"); return 1; }
+	ids["Output Gain"] = boost_id;
+	show("Output Gain", 6);
+	if (a.ctrl->plainParamToNormalized(boost_id, 6) != 0.5) { std::printf("NG: Output Gain 6dB が 0.5 にならない\n"); bad++; }
 
 	start_instance(a, rate, block);
 	run_blocks(a, rate, block, 1.0, nullptr);
@@ -524,6 +535,7 @@ int run_automation(IPluginFactory *fac, const TUID cid, double rate, int block)
 	param_changes changes;
 	for (const target &t : T)
 		changes.get(ids[t.name])->add(0, a.ctrl->plainParamToNormalized(ids[t.name], t.value));
+	changes.get(boost_id)->add(0, 0.5);   // Output Gain +6dB（process で届く）
 	// ホストが同じ値を区間ごとに送り続けるのをまねる（2 秒ぶん）
 	run_blocks(a, rate, block, 2.0, &changes, 100000);
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));   // 見せる値の控えが古くなるのを待つ
@@ -551,6 +563,12 @@ int run_automation(IPluginFactory *fac, const TUID cid, double rate, int block)
 		return ng;
 	};
 	bad += check(a, "送った値を音源から読み戻す");
+	auto check_boost = [&](instance &in, const char *what, double want) {
+		const double v = in.ctrl->getParamNormalized(boost_id);
+		std::printf("%s: Output Gain %g（%g のはず）\n", what, v, want);
+		return std::fabs(v - want) < 1e-6 ? 0 : 1;
+	};
+	bad += check_boost(a, "送った値を読み戻す", 0.5);
 
 	// 保存して、別の実体に戻す
 	mem_stream st;
@@ -567,6 +585,7 @@ int run_automation(IPluginFactory *fac, const TUID cid, double rate, int block)
 	run_blocks(b, rate, block, 1.5, nullptr);
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	bad += check(b, "状態を戻した実体");
+	bad += check_boost(b, "状態を戻した実体", 0.5);
 	stop_instance(b);
 
 	// 機械まるごとの状態を抜いて、XG の値の控えだけにする（版違いで読めなかったときのまね）
@@ -593,6 +612,7 @@ int run_automation(IPluginFactory *fac, const TUID cid, double rate, int block)
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	run_blocks(c, rate, block, 0.2, nullptr);
 	bad += check(c, "XG の値の控えだけで戻した実体");
+	bad += check_boost(c, "版 6 の終わりが欠けた状態（0dB に戻るはず）", 0.0);
 	stop_instance(c);
 
 	std::printf("restartComponent %d 回\n", handler.restarts);

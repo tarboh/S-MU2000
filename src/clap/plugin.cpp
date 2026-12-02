@@ -101,6 +101,9 @@ int port_of(uint16_t index)
 	return index < kNotePorts ? int(index) : 0;
 }
 constexpr clap_id kGainId = 0;
+// Output Gain（issue #242）。音量つまみの後ろで 0〜+12dB 持ち上げる。値は dB のまま。
+// 並びはいちばん最後（前からあるものの位置を動かさない）。番号は VST3 版と揃える
+constexpr clap_id kBoostId = 4098;
 
 #if defined(_WIN32)
 constexpr const char *kWindowApi = CLAP_WINDOW_API_WIN32;
@@ -185,6 +188,7 @@ public:
 		m_plugin.get_extension    = [](const clap_plugin *p, const char *id) { return self(p)->extension(id); };
 		m_plugin.on_main_thread   = [](const clap_plugin *) {};
 		m_engine.panel().set_gain(1.0f);
+		m_engine.panel().set_out_boost(0.0f);
 		m_engine.set_output_rate(smu2000::vst3::NATIVE_RATE);
 		// 画面で XG の値を触ったら、ホストへ伝える
 		m_engine.set_edit_handlers(
@@ -421,12 +425,16 @@ private:
 		m_out.clear();
 	}
 
-	// 出力レベルのイベントなら受け取って true
+	// 出力レベル（と Output Gain）のイベントなら受け取って true
 	bool gain_event(const clap_event_header_t *h)
 	{
 		if (!h || h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE)
 			return false;
 		const auto *e = reinterpret_cast<const clap_event_param_value_t *>(h);
+		if (e->param_id == kBoostId) {
+			m_engine.panel().set_out_boost(float(e->value / ui::bridge::OUT_BOOST_MAX_DB));
+			return true;
+		}
 		if (e->param_id != kGainId)
 			return false;                      // XG の値（xg_event）
 		m_engine.panel().set_gain(float(std::clamp(e->value, 0.0, 1.0)));
@@ -441,7 +449,7 @@ private:
 
 	bool save(const clap_ostream_t *s)
 	{
-		const int32_t version = 5;
+		const int32_t version = 6;
 		const float gain = m_engine.panel().gain();
 		m_engine.card_flush();   // プロジェクトを保存するときに、カードのファイルも揃える
 		if (!write_all(s, &version, sizeof(version)) || !write_all(s, &gain, sizeof(gain)))
@@ -465,7 +473,11 @@ private:
 			return false;
 		// 版 5: パネルの A/D INPUT のつまみ（0〜1。VST3 版と同じ）
 		const float ad_knob = m_engine.panel().ad_knob();
-		return write_all(s, &ad_knob, sizeof(ad_knob));
+		if (!write_all(s, &ad_knob, sizeof(ad_knob)))
+			return false;
+		// 版 6: Output Gain（0〜1。VST3 版と同じ）
+		const float boost = m_engine.panel().out_boost();
+		return write_all(s, &boost, sizeof(boost));
 	}
 
 	bool load(const clap_istream_t *s)
@@ -474,6 +486,8 @@ private:
 		float gain = 1.0f;
 		if (!read_all(s, &version, sizeof(version)))
 			return true;   // 空でも困らない
+		// Output Gain は版 6 から。それより前の曲（と起動中に保存された曲）は 0dB
+		m_engine.panel().set_out_boost(0.0f);
 		if (read_all(s, &gain, sizeof(gain)) && gain >= 0.0f && gain <= 1.0f)
 			m_engine.panel().set_gain(gain);
 		if (m_host_params)
@@ -516,6 +530,12 @@ private:
 			if (version >= 5 && read_all(s, &v, sizeof(v)) && v >= 0.0f && v <= 1.0f)
 				ad_knob = v;
 			m_engine.panel().set_ad_knob(ad_knob);
+		}
+		// 版 6 から: Output Gain（0〜1）
+		{
+			float v = 0;
+			if (version >= 6 && read_all(s, &v, sizeof(v)) && v >= 0.0f && v <= 1.0f)
+				m_engine.panel().set_out_boost(v);
 		}
 
 		// 起動が終わっていないと戻せない。終わるまで待つ
@@ -758,11 +778,11 @@ const clap_plugin_note_ports_t mu_plugin::s_note_ports = {
 	},
 };
 
-// 並びは出力レベル、XG の値（automation.h の表の順）。XG の値は XG の整数のまま（min〜max）
+// 並びは出力レベル、XG の値（automation.h の表の順）、Output Gain。XG の値は XG の整数のまま（min〜max）
 const clap_plugin_params_t mu_plugin::s_params = {
-	[](const clap_plugin_t *) -> uint32_t { return 1 + uint32_t(autom::entries().size()); },
+	[](const clap_plugin_t *) -> uint32_t { return 2 + uint32_t(autom::entries().size()); },
 	[](const clap_plugin_t *, uint32_t index, clap_param_info_t *info) {
-		if (!info || index > autom::entries().size())
+		if (!info || index > autom::entries().size() + 1)
 			return false;
 		std::memset(info, 0, sizeof(*info));
 		if (index == 0) {
@@ -772,6 +792,15 @@ const clap_plugin_params_t mu_plugin::s_params = {
 			info->max_value     = 1.0;
 			info->default_value = 1.0;
 			std::snprintf(info->name, sizeof(info->name), "Output");
+			return true;
+		}
+		if (index == autom::entries().size() + 1) {
+			info->id            = kBoostId;
+			info->flags         = CLAP_PARAM_IS_AUTOMATABLE;
+			info->min_value     = 0.0;
+			info->max_value     = ui::bridge::OUT_BOOST_MAX_DB;
+			info->default_value = 0.0;
+			std::snprintf(info->name, sizeof(info->name), "Output Gain");
 			return true;
 		}
 		const autom::entry &e = autom::entries()[index - 1];
@@ -794,6 +823,10 @@ const clap_plugin_params_t mu_plugin::s_params = {
 			*out = self(p)->m_engine.panel().gain();
 			return true;
 		}
+		if (id == kBoostId) {
+			*out = self(p)->m_engine.panel().out_boost_db();
+			return true;
+		}
 		const int i = autom::index_of(id);
 		if (i < 0)
 			return false;
@@ -805,6 +838,10 @@ const clap_plugin_params_t mu_plugin::s_params = {
 			return false;
 		if (id == kGainId) {
 			std::snprintf(buf, cap, "%.0f %%", v * 100.0);
+			return true;
+		}
+		if (id == kBoostId) {
+			std::snprintf(buf, cap, "+%.1f dB", v);
 			return true;
 		}
 		const int i = autom::index_of(id);
@@ -819,6 +856,10 @@ const clap_plugin_params_t mu_plugin::s_params = {
 			return false;
 		if (id == kGainId) {
 			*out = std::clamp(std::atof(text) / 100.0, 0.0, 1.0);
+			return true;
+		}
+		if (id == kBoostId) {
+			*out = std::clamp(std::atof(text), 0.0, double(ui::bridge::OUT_BOOST_MAX_DB));
 			return true;
 		}
 		const int i = autom::index_of(id);
@@ -986,8 +1027,8 @@ clap_process_status mu_plugin::process(const clap_process_t *pr)
 	}
 	fill_to(n);
 
-	// 出力レベル。一気に変えると音が跳ねるので 1 サンプルずつ寄せる
-	const float target = m_engine.panel().gain();
+	// 出力レベル（音量つまみ × Output Gain）。一気に変えると音が跳ねるので 1 サンプルずつ寄せる
+	const float target = m_engine.panel().out_gain();
 	if (target != m_gain_now || target != 1.0f) {
 		const float step = 1.0f / 512.0f;
 		for (uint32_t i = 0; i < n; i++) {

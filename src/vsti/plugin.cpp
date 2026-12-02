@@ -28,7 +28,9 @@ namespace smu2000::vsti {
 namespace {
 
 constexpr std::uint8_t chunk_magic[8] = { 'S', 'M', 'U', '2', 'V', 'S', 'T', '2' };
-constexpr std::uint32_t chunk_version = 1;
+// 版 1: 頭、版、出力レベル、詰めた機械まるごと
+// 版 2: 頭、版、出力レベル、Output Gain（0〜1。issue #242）、詰めた機械まるごと
+constexpr std::uint32_t chunk_version = 2;
 
 void copy_text(void *dst, const char *text, std::size_t capacity)
 {
@@ -56,7 +58,8 @@ public:
 		m_effect.set_parameter = set_parameter_thunk;
 		m_effect.get_parameter = get_parameter_thunk;
 		m_effect.num_programs = 1;
-		m_effect.num_params = 1;
+		// 0 = 出力レベル（音量つまみ）、1 = Output Gain（その後ろで 0〜+12dB 持ち上げる）
+		m_effect.num_params = 2;
 		m_effect.num_inputs = 0;
 		m_effect.num_outputs = 2;
 		m_effect.flags = has_editor | can_replacing | program_chunks | is_synth;
@@ -65,6 +68,7 @@ public:
 		m_effect.version = 1000;
 		m_effect.process_replacing = process_thunk;
 		m_engine.panel().set_gain(1.0f);
+		m_engine.panel().set_out_boost(0.0f);
 		set_rate(smu2000::vst3::NATIVE_RATE);
 		m_events.reserve(1024);
 	}
@@ -119,14 +123,21 @@ private:
 
 	static void SMU_VSTCALLBACK set_parameter_thunk(effect *e, vint32 index, float value)
 	{
-		if (plugin *p = self(e); p && index == 0)
+		plugin *p = self(e);
+		if (!p)
+			return;
+		if (index == 0)
 			p->m_engine.panel().set_gain(std::clamp(value, 0.0f, 1.0f));
+		else if (index == 1)
+			p->m_engine.panel().set_out_boost(value);
 	}
 
 	static float SMU_VSTCALLBACK get_parameter_thunk(effect *e, vint32 index)
 	{
 		plugin *p = self(e);
-		return p && index == 0 ? p->m_engine.panel().gain() : 0.0f;
+		if (!p)
+			return 0.0f;
+		return index == 0 ? p->m_engine.panel().gain() : index == 1 ? p->m_engine.panel().out_boost() : 0.0f;
 	}
 
 	void set_rate(double rate)
@@ -186,17 +197,24 @@ private:
 			return 1;
 		case eff_get_param_name:
 			if (index == 0) copy_text(ptr, "Output", 8);
-			return index == 0;
+			if (index == 1) copy_text(ptr, "OutGain", 8);
+			return index == 0 || index == 1;
 		case eff_get_param_display:
 			if (index == 0) {
 				char text[16];
 				std::snprintf(text, sizeof(text), "%.0f", m_engine.panel().gain() * 100.0f);
 				copy_text(ptr, text, 8);
 			}
-			return index == 0;
+			if (index == 1) {
+				char text[16];
+				std::snprintf(text, sizeof(text), "+%.1f", m_engine.panel().out_boost_db());
+				copy_text(ptr, text, 8);
+			}
+			return index == 0 || index == 1;
 		case eff_get_param_label:
 			if (index == 0) copy_text(ptr, "%", 8);
-			return index == 0;
+			if (index == 1) copy_text(ptr, "dB", 8);
+			return index == 0 || index == 1;
 		case eff_set_sample_rate:
 			set_rate(opt);
 			return 1;
@@ -221,11 +239,15 @@ private:
 			return ok;
 		}
 		case eff_can_be_automated:
-			return index == 0;
+			return index == 0 || index == 1;
 		case eff_string_to_parameter:
 			if (index == 0 && ptr) {
 				const float gain = std::clamp(float(std::atof(static_cast<const char *>(ptr)) / 100.0), 0.0f, 1.0f);
 				m_engine.panel().set_gain(gain);
+				return 1;
+			}
+			if (index == 1 && ptr) {
+				m_engine.panel().set_out_boost(float(std::atof(static_cast<const char *>(ptr)) / ui::bridge::OUT_BOOST_MAX_DB));
 				return 1;
 			}
 			return 0;
@@ -328,6 +350,7 @@ private:
 		m_chunk.insert(m_chunk.end(), std::begin(chunk_magic), std::end(chunk_magic));
 		append(m_chunk, chunk_version);
 		append(m_chunk, gain);
+		append(m_chunk, m_engine.panel().out_boost());
 		m_chunk.insert(m_chunk.end(), packed.begin(), packed.end());
 		*static_cast<void **>(ptr) = m_chunk.data();
 		return vintptr(m_chunk.size());
@@ -335,22 +358,33 @@ private:
 
 	vintptr set_chunk(const void *ptr, vintptr size)
 	{
-		constexpr std::size_t header_size = sizeof(chunk_magic) + sizeof(chunk_version) + sizeof(float);
-		if (!ptr || size < vintptr(header_size))
+		// 版 1 の頭は出力レベルまで。版 2 はそのあとに Output Gain
+		constexpr std::size_t head1 = sizeof(chunk_magic) + sizeof(chunk_version) + sizeof(float);
+		if (!ptr || size < vintptr(head1))
 			return 0;
 		const auto *p = static_cast<const std::uint8_t *>(ptr);
 		if (std::memcmp(p, chunk_magic, sizeof(chunk_magic)) != 0)
 			return 0;
 		std::uint32_t version = 0;
-		float gain = 1.0f;
+		float gain = 1.0f, boost = 0.0f;
 		std::memcpy(&version, p + sizeof(chunk_magic), sizeof(version));
 		std::memcpy(&gain, p + sizeof(chunk_magic) + sizeof(version), sizeof(gain));
-		if (version != chunk_version || !std::isfinite(gain))
+		if ((version != 1 && version != chunk_version) || !std::isfinite(gain))
 			return 0;
+		std::size_t header_size = head1;
+		if (version >= 2) {
+			if (size < vintptr(head1 + sizeof(float)))
+				return 0;
+			std::memcpy(&boost, p + head1, sizeof(boost));
+			if (!std::isfinite(boost))
+				return 0;
+			header_size += sizeof(float);
+		}
 		std::vector<std::uint8_t> raw;
 		if (!state_unpack(p + header_size, std::size_t(size) - header_size, raw))
 			return 0;
 		m_engine.panel().set_gain(std::clamp(gain, 0.0f, 1.0f));
+		m_engine.panel().set_out_boost(boost);   // 版 1 の曲は 0dB
 		if (raw.empty())
 			return 1;
 		return m_engine.load_state(raw.data(), raw.size()) ? 1 : 0;
@@ -406,7 +440,8 @@ private:
 		if (done < frames)
 			m_engine.fill(left + done, right + done, frames - done);
 
-		const float target = m_engine.panel().gain();
+		// 音量つまみ × Output Gain
+		const float target = m_engine.panel().out_gain();
 		if (target != m_gain_now || target != 1.0f) {
 			constexpr float step = 1.0f / 512.0f;
 			for (vint32 i = 0; i < frames; i++) {

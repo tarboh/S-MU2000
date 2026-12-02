@@ -225,10 +225,17 @@ int run_automation(const clap_plugin_factory_t *fac, const char *id)
 	std::map<clap_id, int> seen;
 	const uint32_t count = params->count(a);
 	int xg = 0;
+	clap_id boost_id = CLAP_INVALID_ID;   // Output Gain（issue #242）
 	for (uint32_t i = 0; i < count; i++) {
 		clap_param_info_t info{};
 		if (!params->get_info(a, i, &info)) { std::printf("NG: get_info %u\n", i); bad++; continue; }
 		if (seen[info.id]++) { std::printf("NG: 番号 %u が重なっている\n", info.id); bad++; }
+		if (!std::strcmp(info.name, "Output Gain")) {
+			boost_id = info.id;
+			std::printf("  Output Gain id %u  %g〜%g（既定 %g）位置 %u / %u\n", info.id, info.min_value, info.max_value,
+			            info.default_value, i, count);
+			if (info.min_value != 0 || info.max_value != 12 || info.default_value != 0 || i != count - 1) bad++;
+		}
 		if (info.id >= 65536) {
 			xg++;
 			ids[info.name] = info.id;
@@ -238,6 +245,14 @@ int run_automation(const clap_plugin_factory_t *fac, const char *id)
 	}
 	std::printf("パラメータ %u 本（XG の値 %d 本）\n", count, xg);
 	char text[64];
+	if (boost_id == CLAP_INVALID_ID) { std::printf("NG: Output Gain が無い\n"); bad++; }
+	else {
+		params->value_to_text(a, boost_id, 6.5, text, sizeof(text));
+		double back = -1;
+		params->text_to_value(a, boost_id, text, &back);
+		std::printf("  %-16s %g → \"%s\" → %g\n", "Output Gain", 6.5, text, back);
+		if (back != 6.5) bad++;
+	}
 	for (auto [name, v] : { std::pair<const char *, double>{ "A1 Pan", 0 }, { "B3 EQ Bass Freq", 12 }, { "Master Tune", 0x400 - 25 } }) {
 		params->value_to_text(a, ids[name], v, text, sizeof(text));
 		double back = -1;
@@ -254,6 +269,8 @@ int run_automation(const clap_plugin_factory_t *fac, const char *id)
 		param_events pe;
 		for (const target &t : F)
 			pe.add(ids[t.name], t.value);
+		if (boost_id != CLAP_INVALID_ID)
+			pe.add(boost_id, 6.0);
 		clap_output_events_t oev{ nullptr, out_push };
 		params->flush(a, &pe.api, &oev);
 	}
@@ -300,6 +317,16 @@ int run_automation(const clap_plugin_factory_t *fac, const char *id)
 		return ng;
 	};
 	bad += check(a, "送った値を音源から読み戻す");
+	auto check_boost = [&](const clap_plugin_t *p, const char *what, double want) {
+		if (boost_id == CLAP_INVALID_ID)
+			return 0;
+		const auto *pp = static_cast<const clap_plugin_params_t *>(p->get_extension(p, CLAP_EXT_PARAMS));
+		double v = -1;
+		pp->get_value(p, boost_id, &v);
+		std::printf("%s: Output Gain %g（%g のはず）\n", what, v, want);
+		return std::fabs(v - want) < 1e-6 ? 0 : 1;
+	};
+	bad += check_boost(a, "送った値を読み戻す", 6.0);
 
 	byte_stream st;
 	state->save(a, &st.out);
@@ -317,6 +344,7 @@ int run_automation(const clap_plugin_factory_t *fac, const char *id)
 	run_blocks(b, rate, block, 1.5, nullptr, false);
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	bad += check(b, "状態を戻した実体");
+	bad += check_boost(b, "状態を戻した実体", 6.0);
 	b->stop_processing(b);
 	b->deactivate(b);
 	b->destroy(b);
@@ -348,6 +376,7 @@ int run_automation(const clap_plugin_factory_t *fac, const char *id)
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
 	run_blocks(c, rate, block, 0.2, nullptr, false);
 	bad += check(c, "XG の値の控えだけで戻した実体");
+	bad += check_boost(c, "版 6 の終わりが欠けた状態（0dB に戻るはず）", 0.0);
 	c->stop_processing(c);
 	c->deactivate(c);
 	c->destroy(c);
@@ -406,6 +435,7 @@ int main(int argc, char **argv)
 	bool broadcast = false;
 	const char *host_name = kHost.name;
 	bool custom_host_name = false;
+	double out_gain_db = -1;   // --out-gain: 鳴らす前に Output Gain をこの dB にする（issue #242）
 	for (int i = 4; i < argc; i++) {
 		if (!std::strcmp(argv[i], "--rate") && i + 1 < argc) rate = std::atof(argv[++i]);
 		else if (!std::strcmp(argv[i], "--block") && i + 1 < argc) block = std::atoi(argv[++i]);
@@ -415,6 +445,7 @@ int main(int argc, char **argv)
 		else if (!std::strcmp(argv[i], "--clap-notes")) clap_notes = true;
 		else if (!std::strcmp(argv[i], "--sysex-last")) sysex_last = true;
 		else if (!std::strcmp(argv[i], "--broadcast")) broadcast = true;
+		else if (!std::strcmp(argv[i], "--out-gain") && i + 1 < argc) out_gain_db = std::atof(argv[++i]);
 		else if (!std::strcmp(argv[i], "--host-name") && i + 1 < argc) {
 			host_name = argv[++i];
 			custom_host_name = true;
@@ -463,6 +494,21 @@ int main(int argc, char **argv)
 
 	// activate が起動を待ちきる（issue #19）
 	if (!plug->activate(plug, rate, 1, uint32_t(block))) { std::fprintf(stderr, "activate に失敗\n"); return 1; }
+	if (out_gain_db >= 0) {
+		const auto *pp = static_cast<const clap_plugin_params_t *>(plug->get_extension(plug, CLAP_EXT_PARAMS));
+		clap_id id = CLAP_INVALID_ID;
+		for (uint32_t i = 0; pp && i < pp->count(plug); i++) {
+			clap_param_info_t info{};
+			if (pp->get_info(plug, i, &info) && !std::strcmp(info.name, "Output Gain"))
+				id = info.id;
+		}
+		if (id == CLAP_INVALID_ID) { std::fprintf(stderr, "Output Gain が無い\n"); return 1; }
+		param_events pe;
+		pe.add(id, out_gain_db);
+		clap_output_events_t o{ nullptr, out_push };
+		pp->flush(plug, &pe.api, &o);
+		std::printf("Output Gain: %+.1f dB\n", out_gain_db);
+	}
 	plug->start_processing(plug);
 
 	const size_t nb = static_cast<size_t>(block);
