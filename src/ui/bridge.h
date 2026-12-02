@@ -18,6 +18,7 @@
 #include "panel_macro.h"
 
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <array>
 #include <deque>
@@ -111,6 +112,22 @@ public:
 
 	void set_gain(float g) { m_gain.store(g, std::memory_order_relaxed); }
 	float gain() const     { return m_gain.load(std::memory_order_relaxed); }
+
+	// プラグインの Output Gain（issue #242）。音量つまみの後ろで掛ける持ち上げで、0〜OUT_BOOST_MAX_DB。
+	// つまみは音源の最大から下げることしかできないので、試聴で小さいときに上げる。
+	// 値は 0〜1（ホストのパラメータと同じ）。0 で 0dB、1 で +OUT_BOOST_MAX_DB
+	static constexpr float OUT_BOOST_MAX_DB = 12.0f;
+	void set_out_boost(float v) { m_out_boost.store(!(v > 0) ? 0 : v > 1 ? 1 : v, std::memory_order_relaxed); }   // NaN は 0
+	float out_boost() const     { return m_out_boost.load(std::memory_order_relaxed); }
+	float out_boost_db() const  { return out_boost() * OUT_BOOST_MAX_DB; }
+	// 掛ける倍率。0dB のときはちょうど 1（音量つまみだけのときと 1 ビットも変えない）
+	float out_boost_gain() const
+	{
+		const float v = out_boost();
+		return v <= 0.0f ? 1.0f : std::pow(10.0f, v * OUT_BOOST_MAX_DB / 20.0f);
+	}
+	// 音量つまみと Output Gain を合わせた、出力に掛ける倍率
+	float out_gain() const { return gain() * out_boost_gain(); }
 
 	// パネルの A/D INPUT のつまみ（0〜1）。A/D INPUT に入る音を、音源に渡す手前で大きく・小さくする
 	// （実機では A/D 変換の手前のアナログのつまみ。issue #191）。既定の位置 AD_KNOB_DEFAULT が等倍で、
@@ -560,6 +577,7 @@ private:
 	std::atomic<u64>      m_buttons{0};
 	std::atomic<int>      m_wheel{0};
 	std::atomic<float>    m_gain{1.0f};
+	std::atomic<float>    m_out_boost{0.0f};
 	std::atomic<float>    m_ad_knob{AD_KNOB_DEFAULT};
 	std::atomic<float>    m_cpu{-1.0f};
 	std::atomic<int>      m_engine{-1};

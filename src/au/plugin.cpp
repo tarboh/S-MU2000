@@ -76,7 +76,10 @@ constexpr UInt32 kGlobalElement = 0;
 enum : AudioUnitParameterID {
 	kParamGain   = 0,
 	kParamStatus = 1,
-	kParamCount  = 2,
+	// Output Gain (issue #242): a boost of 0 to +12 dB after the output level,
+	// in dB. Added last so the earlier numbers stay where saved projects expect them
+	kParamBoost  = 2,
+	kParamCount  = 3,
 };
 
 constexpr UInt32 kMaxFramesDefault = 1156;
@@ -369,7 +372,8 @@ struct au_instance
 
 	void apply_gain(float *left, float *right, UInt32 n)
 	{
-		const float target = gain;
+		// The output level times the Output Gain boost
+		const float target = gain * eng.panel().out_boost_gain();
 		if (gain_now == target && target == 1.0f)
 			return;
 		const float step = 1.0f / 512.0f;
@@ -625,7 +629,7 @@ OSStatus render_block(au_instance *au, AudioUnitRenderActionFlags *flags,
 void param_name(AudioUnitParameterID id, CFStringRef *out)
 {
 	*out = CFStringCreateWithCString(kCFAllocatorDefault,
-	                                 id == kParamGain ? "Output Level" : "Status",
+	                                 id == kParamGain ? "Output Level" : id == kParamBoost ? "Output Gain" : "Status",
 	                                 kCFStringEncodingUTF8);
 }
 
@@ -649,6 +653,12 @@ bool param_info(AudioUnitParameterID id, AudioUnitParameterInfo *out)
 		out->maxValue = 2.0f;
 		out->defaultValue = 0.0f;
 	}
+	if (id == kParamBoost) {
+		out->unit = kAudioUnitParameterUnit_Decibels;
+		out->minValue = 0.0f;
+		out->maxValue = ui::bridge::OUT_BOOST_MAX_DB;
+		out->defaultValue = 0.0f;
+	}
 	return true;
 }
 
@@ -656,6 +666,7 @@ AudioUnitParameterValue param_get(au_instance *au, AudioUnitParameterID id)
 {
 	switch (id) {
 	case kParamGain:   return au->gain;
+	case kParamBoost:  return au->eng.panel().out_boost_db();
 	case kParamStatus: return au->eng.state() == smu2000::vst3::status::ready ? 1.0f
 	                        : au->eng.state() == smu2000::vst3::status::failed ? 2.0f : 0.0f;
 	default: break;
@@ -669,6 +680,10 @@ void param_set(au_instance *au, AudioUnitParameterID id, AudioUnitParameterValue
 	case kParamGain:
 		au->gain = std::clamp(v, 0.0f, 1.0f);
 		au->eng.panel().set_gain(au->gain);
+		au->notify_all(kAudioUnitProperty_ParameterStringFromValue, kAudioUnitScope_Global, id);
+		break;
+	case kParamBoost:
+		au->eng.panel().set_out_boost(v / ui::bridge::OUT_BOOST_MAX_DB);
 		au->notify_all(kAudioUnitProperty_ParameterStringFromValue, kAudioUnitScope_Global, id);
 		break;
 	default:
@@ -963,6 +978,10 @@ OSStatus prop_get(au_instance *au, AudioUnitPropertyID id, AudioUnitScope scope,
 		CFNumberRef g = CFNumberCreate(kCFAllocatorDefault, kCFNumberFloat32Type, &au->gain);
 		CFDictionarySetValue(dict, CFSTR("S-MU2000-OutputLevel"), g);
 		CFRelease(g);
+		const float boost_db = au->eng.panel().out_boost_db();
+		CFNumberRef bg = CFNumberCreate(kCFAllocatorDefault, kCFNumberFloat32Type, &boost_db);
+		CFDictionarySetValue(dict, CFSTR("S-MU2000-OutputGain"), bg);
+		CFRelease(bg);
 		CFRelease(d);
 
 		// The SmartMedia in the slot, by file name. The image itself is not put in
@@ -1112,6 +1131,10 @@ OSStatus prop_get(au_instance *au, AudioUnitPropertyID id, AudioUnitScope scope,
 			char buf[32];
 			std::snprintf(buf, sizeof(buf), "%.3f", double(v));
 			s = CFStringCreateWithCString(kCFAllocatorDefault, buf, kCFStringEncodingUTF8);
+		} else if (element == kParamBoost) {
+			char buf[32];
+			std::snprintf(buf, sizeof(buf), "+%.1f", double(v));
+			s = CFStringCreateWithCString(kCFAllocatorDefault, buf, kCFStringEncodingUTF8);
 		} else {
 			const char *t = v == 1.0f ? "ready" : v == 2.0f ? "failed" : "loading";
 			s = CFStringCreateWithCString(kCFAllocatorDefault, t, kCFStringEncodingUTF8);
@@ -1240,6 +1263,13 @@ OSStatus prop_set(au_instance *au, AudioUnitPropertyID id, AudioUnitScope scope,
 				CFNumberGetValue(g, kCFNumberFloat32Type, &v);
 				param_set(au, kParamGain, v);
 			}
+			// Output Gain, in dB. A preset saved before it existed has none: 0 dB
+			float boost_db = 0.0f;
+			CFNumberRef bg = static_cast<CFNumberRef>(const_cast<void *>(
+			    CFDictionaryGetValue(dict, CFSTR("S-MU2000-OutputGain"))));
+			if (bg && CFGetTypeID(bg) == CFNumberGetTypeID())
+				CFNumberGetValue(bg, kCFNumberFloat32Type, &boost_db);
+			param_set(au, kParamBoost, std::isfinite(boost_db) ? boost_db : 0.0f);
 			CFStringRef nm = static_cast<CFStringRef>(const_cast<void *>(
 			    CFDictionaryGetValue(dict, CFSTR(kAUPresetNameKey))));
 			if (nm && CFGetTypeID(nm) == CFStringGetTypeID()) {
@@ -1317,6 +1347,7 @@ OSStatus prop_set(au_instance *au, AudioUnitPropertyID id, AudioUnitScope scope,
 			}
 		}
 		param_set(au, kParamGain, 1.0f);
+		param_set(au, kParamBoost, 0.0f);
 		au->hush();
 		return noErr;
 

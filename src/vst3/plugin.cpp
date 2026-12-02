@@ -135,6 +135,9 @@ constexpr int32 kMidiParams = kChannels * kCtrlCount;
 //   状態      … 起動中か、鳴る用意ができたか、ROM が無いか。読むだけ
 constexpr ParamID kGainId   = 4096;
 constexpr ParamID kStatusId = 4097;
+// Output Gain（issue #242）。音量つまみの後ろで 0〜+12dB 持ち上げる。
+// 並びの位置は XG の値のさらに後ろ（いちばん最後）。前からあるものの位置を動かさないため
+constexpr ParamID kBoostId  = 4098;
 
 // MIDI IN B-D（パート 17-64）のぶん。A の 0-2095 と Output / Status の番号は
 // **保存した曲が覚えているので動かさない**。B 以降は離れた所から 8192 刻みで並べる。
@@ -150,7 +153,9 @@ constexpr int32   kXgFirst        = kMidiParamCount;
 
 namespace autom = smu2000::automation;
 
-int32 param_count() { return kMidiParamCount + int32(autom::entries().size()); }
+int32 param_count() { return kMidiParamCount + int32(autom::entries().size()) + 1; }
+// Output Gain の位置（いちばん最後）
+int32 boost_index() { return param_count() - 1; }
 
 // XG の値のユニット。パートごとに 1 つと、マスター。MIDI のチャンネルのユニット（1-64）とは別
 constexpr UnitID kXgPartUnit   = 1000;     // + パート番号
@@ -242,6 +247,7 @@ public:
 		for (int32 i = 0; i < kPorts * kMidiParams; i++)
 			m_value[i] = default_of(i % kCtrlCount);
 		m_engine.panel().set_gain(1.0f);
+		m_engine.panel().set_out_boost(0.0f);
 		m_gain_now = 1.0f;
 		m_msgs.reserve(8192);
 		m_engine.set_output_rate(smu2000::vst3::NATIVE_RATE);
@@ -474,6 +480,8 @@ public:
 		float gain = 1.0f;
 		if (stream->read(&version, sizeof(version), &got) != kResultOk || got != sizeof(version))
 			return kResultOk;   // 空でも困らない
+		// Output Gain は版 6 から。それより前の曲（と起動中に保存された曲）は 0dB
+		m_engine.panel().set_out_boost(0.0f);
 		if (stream->read(&gain, sizeof(gain), &got) == kResultOk && got == sizeof(gain) &&
 		    gain >= 0.0f && gain <= 1.0f)
 			m_engine.panel().set_gain(gain);
@@ -522,6 +530,12 @@ public:
 			}
 			m_engine.panel().set_ad_knob(ad_knob);
 		}
+		// 版 6 から: Output Gain（0〜1）
+		if (version >= 6) {
+			float v = 0;
+			if (stream->read(&v, sizeof(v), &got) == kResultOk && got == sizeof(v) && v >= 0.0f && v <= 1.0f)
+				m_engine.panel().set_out_boost(v);
+		}
 
 		// 起動が終わっていないと戻せない。終わるまで待つ
 		m_engine.wait_ready(3000);
@@ -550,7 +564,7 @@ public:
 		// 開き直しても、音色もエフェクトもそのまま戻る
 		if (!stream)
 			return kResultFalse;
-		int32 version = 5;
+		int32 version = 6;
 		float gain = m_engine.panel().gain();
 		m_engine.card_flush();   // プロジェクトを保存するときに、カードのファイルも揃える
 		int32 written = 0;
@@ -580,6 +594,9 @@ public:
 		// 版 5: パネルの A/D INPUT のつまみ（0〜1）
 		float ad_knob = m_engine.panel().ad_knob();
 		stream->write(&ad_knob, sizeof(ad_knob), &written);
+		// 版 6: Output Gain（0〜1）
+		float boost = m_engine.panel().out_boost();
+		stream->write(&boost, sizeof(boost), &written);
 		return kResultOk;
 	}
 
@@ -643,6 +660,16 @@ public:
 	{
 		if (index < 0 || index >= param_count())
 			return kInvalidArgument;
+		if (index == boost_index()) {
+			std::memset(&info, 0, sizeof(info));
+			info.id = kBoostId;
+			set_str(info.title, "Output Gain");
+			set_str(info.shortTitle, "Gain");
+			set_str(info.units, "dB");
+			info.defaultNormalizedValue = 0.0;
+			info.flags = ParameterInfo::kCanAutomate;
+			return kResultOk;
+		}
 		// XG の値（後ろに並べてある）
 		if (index >= kXgFirst) {
 			const autom::entry &e = autom::entries()[size_t(index - kXgFirst)];
@@ -723,6 +750,12 @@ public:
 			set_str(str, g);
 			return kResultOk;
 		}
+		if (id == kBoostId) {
+			char g[32];
+			std::snprintf(g, sizeof(g), "+%.1f", v * ui::bridge::OUT_BOOST_MAX_DB);
+			set_str(str, g);
+			return kResultOk;
+		}
 		if (const autom::entry *e = xg_entry(id)) {
 			set_str(str, autom::text(*e, autom::to_value(*e, v), m_xg.view_ram()).c_str());
 			return kResultOk;
@@ -750,6 +783,10 @@ public:
 		for (; i < 31 && str[i]; i++)
 			buf[i] = char(str[i]);
 		buf[i] = 0;
+		if (id == kBoostId) {
+			v = std::clamp(std::atof(buf) / ui::bridge::OUT_BOOST_MAX_DB, 0.0, 1.0);
+			return kResultOk;
+		}
 		if (const autom::entry *e = xg_entry(id)) {
 			int value = 0;
 			if (!autom::parse(*e, buf, value, m_xg.view_ram()))
@@ -769,6 +806,7 @@ public:
 	ParamValue PLUGIN_API normalizedParamToPlain(ParamID id, ParamValue v) override
 	{
 		if (id == kGainId)   return v * 100.0;
+		if (id == kBoostId)  return v * ui::bridge::OUT_BOOST_MAX_DB;
 		if (id == kStatusId) return std::lround(v * 2.0);
 		if (const autom::entry *e = xg_entry(id)) return autom::to_value(*e, v);
 		return is_bend(id) ? std::lround(v * 16383.0) - 8192.0
@@ -778,6 +816,7 @@ public:
 	ParamValue PLUGIN_API plainParamToNormalized(ParamID id, ParamValue plain) override
 	{
 		if (id == kGainId)   return std::clamp(plain / 100.0, 0.0, 1.0);
+		if (id == kBoostId)  return std::clamp(plain / ui::bridge::OUT_BOOST_MAX_DB, 0.0, 1.0);
 		if (id == kStatusId) return std::clamp(plain / 2.0, 0.0, 1.0);
 		if (const autom::entry *e = xg_entry(id)) return autom::to_normalized(*e, autom::clamp_value(*e, plain));
 		return is_bend(id) ? std::clamp((plain + 8192.0) / 16383.0, 0.0, 1.0)
@@ -788,6 +827,8 @@ public:
 	{
 		if (id == kGainId)
 			return m_engine.panel().gain();
+		if (id == kBoostId)
+			return m_engine.panel().out_boost();
 		if (id == kStatusId) {
 			switch (m_engine.state()) {
 			case smu2000::vst3::status::loading: return 0.0;
@@ -805,6 +846,7 @@ public:
 	tresult PLUGIN_API setParamNormalized(ParamID id, ParamValue v) override
 	{
 		if (id == kGainId) { m_engine.panel().set_gain(float(std::clamp(v, 0.0, 1.0))); return kResultOk; }
+		if (id == kBoostId) { m_engine.panel().set_out_boost(float(v)); return kResultOk; }
 		if (id == kStatusId)
 			return kResultFalse;   // 読むだけ
 		const int xi = autom::index_of(uint32_t(id));
@@ -1138,6 +1180,15 @@ tresult PLUGIN_API mu_plugin::process(ProcessData &data)
 					m_engine.panel().set_gain(float(std::clamp(v, 0.0, 1.0)));
 				continue;
 			}
+			if (id == kBoostId) {
+				// Output Gain も音源に流さない。最後の値だけ見る
+				int32 off = 0;
+				ParamValue v = 0.0;
+				if (pq->getPointCount() > 0 &&
+				    pq->getPoint(pq->getPointCount() - 1, off, v) == kResultOk)
+					m_engine.panel().set_out_boost(float(v));
+				continue;
+			}
 			const int xi = autom::index_of(uint32_t(id));
 			if (xi >= 0) {
 				xg_points(xi, pq);
@@ -1283,9 +1334,9 @@ tresult PLUGIN_API mu_plugin::process(ProcessData &data)
 		m_engine.fill(left + done, right + done, n - done,
 		              in_l ? in_l + done : nullptr, in_r ? in_r + done : nullptr);
 
-	// 出力レベル。一気に変えると音が跳ねるので 1 サンプルずつ寄せる
+	// 出力レベル（音量つまみ × Output Gain）。一気に変えると音が跳ねるので 1 サンプルずつ寄せる
 	if (left) {
-		const float target = m_engine.panel().gain();
+		const float target = m_engine.panel().out_gain();
 		if (target != m_gain_now || target != 1.0f) {
 			const float step = 1.0f / 512.0f;
 			for (int32 i = 0; i < n; i++) {
