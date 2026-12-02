@@ -47,6 +47,9 @@ fi
 # the plain built-in panel.
 mkdir -p "$DIST/art"
 cp -rf art/real "$DIST/art/"
+# The LCD glyphs drawn from the real unit (src/lcdfont.h): the gui and the
+# plug-ins in plugins/ find art/lcdfont.txt one level above themselves.
+cp -f art/lcdfont.txt "$DIST/art/"
 
 cp -f LICENSE "$DIST/LICENSE.txt"
 cp -f NOTICE.txt "$DIST/NOTICE.txt"

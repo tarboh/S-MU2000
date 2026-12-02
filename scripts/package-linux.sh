@@ -37,6 +37,9 @@ done
 # the plain built-in panel.
 mkdir -p "$DIST/art"
 cp -rf art/real "$DIST/art/"
+# The LCD glyphs drawn from the real unit (src/lcdfont.h): the gui and the
+# plug-ins in plugins/ find art/lcdfont.txt one level above themselves.
+cp -f art/lcdfont.txt "$DIST/art/"
 
 cp -f LICENSE "$DIST/LICENSE.txt"
 cp -f NOTICE.txt "$DIST/NOTICE.txt"
@@ -49,6 +52,7 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
 mkdir -p "$APPDIR/usr/art" && cp -rf art/real "$APPDIR/usr/art/"   # usr/bin/../art/real
+cp -f art/lcdfont.txt "$APPDIR/usr/art/"                          # usr/bin/../art/lcdfont.txt
 cp -f "$DIST/bin/gui" "$APPDIR/usr/bin/S-MU2000-gui" 2>/dev/null || echo "warning: no gui for AppDir" >&2
 # CLI companions ride along inside the AppImage (run via `S-MU2000*.AppImage --appimage-mount` or the tarball).
 for b in render live panel verify; do

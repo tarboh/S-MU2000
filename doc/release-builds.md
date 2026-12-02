@@ -47,6 +47,8 @@ S-MU2000-<os>-<arch>/
   roms.txt.example      # one-line path template, never real ROMs
   bin/                  # runnable as-is, no build tree needed
   plugins/              # DAW formats
+  art/real/             # photo-style panel art for bin/gui (it looks one level above bin/)
+  art/lcdfont.txt       # LCD glyphs drawn from the real unit (src/lcdfont.h)
 ```
 
 | OS | `bin/` | `plugins/` |
@@ -55,8 +57,11 @@ S-MU2000-<os>-<arch>/
 | macOS universal (`UNIVERSAL=1`, `MACOSX_DEPLOYMENT_TARGET=11.0`) | `gui live render panel verify boot statetest blocktime vst3probe aubprobe clapprobe` | `S-MU2000.vst3/` `S-MU2000.clap/` `S-MU2000.component/` |
 | Linux x64 | same as macOS minus `aubprobe`, plus AppImage (below) | `S-MU2000.vst3/` `S-MU2000.clap` |
 
-`art/real/panel.txt`+PNGs and `doc/vst3-readme.txt` are already copied inside the VST3/AU
-bundles by the Makefile; don't duplicate them at top level. `xgtest/fx_probe/fxsweep/`
+`art/real/panel.txt`+PNGs, `art/lcdfont.txt` (as `Contents/Resources/lcdfont.txt`) and
+`doc/vst3-readme.txt` are already copied inside the VST3/AU bundles (and the macOS CLAP
+bundle) by the Makefile. The top-level `art/` is for `bin/gui` and for the single-file
+plug-ins in `plugins/` (Windows/Linux CLAP, VST2), which find `../art/lcdfont.txt` only
+while they stay in this layout. `xgtest/fx_probe/fxsweep/`
 and other dev tools are not in `all` and not shipped. ROMs, `bootcache/`, `nvram/`,
 `log.txt` are never shipped (see `README.md`: hardware-derived data is not distributed).
 
