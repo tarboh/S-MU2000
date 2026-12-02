@@ -539,9 +539,11 @@ $(BUILD)/vst3obj/%.o: %.cpp
 VST3_PANEL := $(VST3_DIR)/Contents/Resources/panel/panel.txt
 vst3: $(VST3_BIN) $(VST3_PANEL)
 
-$(VST3_PANEL): $(wildcard art/real/*.png) art/real/panel.txt
+$(VST3_PANEL): $(wildcard art/real/*.png) art/real/panel.txt art/lcdfont.txt
 	@mkdir -p $(dir $@)
 	@cp -f art/real/*.png art/real/panel.txt $(dir $@)
+	# 実機を見て描いた液晶の字。束の Resources/lcdfont.txt を探す（src/lcdfont.h）
+	@cp -f art/lcdfont.txt $(dir $@)../lcdfont.txt
 
 # PC で触る窓（一覧・エディタ）はプラグインからも開ける。gui.exe と同じ
 # ui::pc_window なので、ImGui と PC 側の絵を一式こちらにも入れる
@@ -767,9 +769,11 @@ $(BUILD)/vst3obj/%.o: %.cpp
 VST3_PANEL := $(VST3_DIR)/Contents/Resources/panel/panel.txt
 vst3: $(VST3_BIN) $(VST3_PANEL)
 
-$(VST3_PANEL): $(wildcard art/real/*.png) art/real/panel.txt
+$(VST3_PANEL): $(wildcard art/real/*.png) art/real/panel.txt art/lcdfont.txt
 	@mkdir -p $(dir $@)
 	@cp -f art/real/*.png art/real/panel.txt $(dir $@)
+	# 実機を見て描いた液晶の字。束の Resources/lcdfont.txt を探す（src/lcdfont.h）
+	@cp -f art/lcdfont.txt $(dir $@)../lcdfont.txt
 
 $(VST3_BIN): $(OBJS) $(BUILD)/src/mu2000.o $(VST3_OBJS) $(IMGUI_SDL_OBJS)
 	@mkdir -p $(dir $@)
@@ -992,9 +996,11 @@ $(BUILD)/vst3obj/%.o: %.mm
 VST3_PANEL := $(VST3_DIR)/Contents/Resources/panel/panel.txt
 vst3: $(VST3_BIN) $(VST3_PANEL)
 
-$(VST3_PANEL): $(wildcard art/real/*.png) art/real/panel.txt
+$(VST3_PANEL): $(wildcard art/real/*.png) art/real/panel.txt art/lcdfont.txt
 	@mkdir -p $(dir $@)
 	@cp -f art/real/*.png art/real/panel.txt $(dir $@)
+	# 実機を見て描いた液晶の字。束の Resources/lcdfont.txt を探す（src/lcdfont.h）
+	@cp -f art/lcdfont.txt $(dir $@)../lcdfont.txt
 
 # -bundle, not -shared: a VST3 is read with CFBundle, not dlopen
 # The overview/editor PC windows open from the plug-in too, so the ImGui
@@ -1041,9 +1047,11 @@ CLAP_PANEL := $(CLAP_DIR)/Contents/Resources/panel/panel.txt
 
 clap: $(CLAP_BIN) $(CLAP_PANEL)
 
-$(CLAP_PANEL): $(wildcard art/real/*.png) art/real/panel.txt
+$(CLAP_PANEL): $(wildcard art/real/*.png) art/real/panel.txt art/lcdfont.txt
 	@mkdir -p $(dir $@)
 	@cp -f art/real/*.png art/real/panel.txt $(dir $@)
+	# 実機を見て描いた液晶の字。束の Resources/lcdfont.txt を探す（src/lcdfont.h）
+	@cp -f art/lcdfont.txt $(dir $@)../lcdfont.txt
 
 $(CLAP_BIN): $(OBJS) $(BUILD)/src/mu2000.o $(CLAP_OBJS) $(MAC_PC_OBJS)
 	@mkdir -p $(dir $@)
@@ -1127,9 +1135,11 @@ AU_OBJS := $(AU_OBJS:%.mm=$(BUILD)/vst3obj/%.o)
 AU_PANEL := $(AU_DIR)/Contents/Resources/panel/panel.txt
 
 au: $(AU_BIN) $(AU_PANEL)
-$(AU_PANEL): $(wildcard art/real/*.png) art/real/panel.txt
+$(AU_PANEL): $(wildcard art/real/*.png) art/real/panel.txt art/lcdfont.txt
 	@mkdir -p $(dir $@)
 	@cp -f art/real/*.png art/real/panel.txt $(dir $@)
+	# 実機を見て描いた液晶の字。束の Resources/lcdfont.txt を探す（src/lcdfont.h）
+	@cp -f art/lcdfont.txt $(dir $@)../lcdfont.txt
 
 # -bundle like the VST3: an AU is also read with CFBundle
 $(AU_BIN): $(OBJS) $(BUILD)/src/mu2000.o $(AU_OBJS) $(MAC_PC_OBJS)

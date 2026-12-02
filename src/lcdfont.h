@@ -132,7 +132,8 @@ inline int overlay(std::vector<unsigned char> &rom, const std::string &path)
 	return int(gs.size());
 }
 
-// 探す順: `SMU2000_LCDFONT` → **実行ファイルの隣**（とその親を 3 つ上まで）
+// 探す順: `SMU2000_LCDFONT` → **実行ファイルの隣**（とその親を 3 つ上まで。
+// プラグインの束の中の `Contents/Resources/lcdfont.txt` もここで見つかる）
 // → **設定ディレクトリ** → いまいるディレクトリ。
 //
 // gui は build/ から起動することも、ショートカットから起動することもあるので、
@@ -150,6 +151,7 @@ inline int overlay_default(std::vector<unsigned char> &rom)
 	static const char *const REL[] = {
 		"art/lcdfont.txt", "../art/lcdfont.txt",
 		"../../art/lcdfont.txt", "../../../art/lcdfont.txt",
+		"../Resources/lcdfont.txt",   // 束の中（Contents/<arch>/ や Contents/MacOS/ の 1 つ上）
 	};
 	// exe の横に加えて、この関数が入っている DLL / .so の横（プラグイン。issue #67）
 	for (const std::string &base : { smu2000::exe_dir(),
