@@ -10,6 +10,8 @@
 #   continuous build (manual dispatches always build).
 # - every pkg job runs `make test` first; `publish` needs all three, so a
 #   broken main never overwrites the downloads.
+# - a job that never got a runner (macOS queue) is re-run by
+#   release-retry.yml; real failures are not.
 # - `publish` force-moves the `continuous` tag to the built commit BEFORE
 #   uploading: softprops/action-gh-release replaces assets in place but does
 #   not move the tag itself (see src/github.ts: update path calls
@@ -23,7 +25,8 @@ name: continuous-release
 
 on:
   schedule:
-    - cron: "0 */10 * * *"
+    # Off the hour: GitHub delays or drops many top-of-the-hour schedules.
+    - cron: "41 0,10,20 * * *"
   workflow_dispatch:
 
 concurrency:

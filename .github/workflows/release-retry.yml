@@ -1,0 +1,38 @@
+# Re-run continuous-release jobs that never got a runner (see doc/release-builds.md).
+#
+# When GitHub is short of hosted macOS runners, pkg-macos can sit in the queue
+# for 15 minutes and then end with "The job was not acquired by Runner of type
+# hosted even after multiple attempts". It ran no steps, `publish` is skipped,
+# and the downloads stay old until the next schedule. This re-runs the failed
+# jobs of such a run, at most twice (run_attempt < 3).
+#
+# Only jobs that ended with zero steps count: a real build or test failure is
+# left alone, so a broken main still never gets published.
+
+name: continuous-release-retry
+
+on:
+  workflow_run:
+    workflows: [continuous-release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          stuck="$(gh run view "$RUN_ID" --json jobs --jq '[.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and (.steps | length) == 0) | .name] | join(" ")')"
+          if [ -z "$stuck" ]; then
+            echo "every failed job ran steps: a real failure, not retrying"
+            exit 0
+          fi
+          echo "never got a runner: $stuck"
+          gh run rerun "$RUN_ID" --failed
