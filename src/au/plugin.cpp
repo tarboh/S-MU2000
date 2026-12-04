@@ -83,9 +83,16 @@ enum : AudioUnitParameterID {
 };
 
 constexpr UInt32 kMaxFramesDefault = 1156;
-// How many MIDI messages may be waiting between two render blocks. Past this
-// the oldest is dropped rather than growing the queue without limit
-constexpr size_t kMidiReserveMsgs  = 512;
+// How many MIDI messages may be waiting between two render blocks. Both queues
+// are reserved to this when the unit opens, so a short message never makes
+// anyone allocate. A host can hand over far more than one block's worth of
+// serial MIDI at once (a chase at the start of playback, a dense CC lane); the
+// CLAP build passes all of it to the machine, which works through it at its
+// own MIDI speed, and so must this. 65536 messages are tens of seconds at
+// 31250bps, and the reservation (2.5MB per queue) is address space that is only
+// touched as far as a burst fills it. Past it the newest message is dropped and
+// counted, the same rule as the machine's own queue (MIDI_QUEUE_LIMIT, mu2000.h)
+constexpr size_t kMidiReserveMsgs  = 65536;
 
 // ---- Where MIDI from the host waits
 //
@@ -203,6 +210,8 @@ struct au_instance
 	std::vector<msg> midi_in;
 	std::vector<msg> midi_work;
 	UInt32 midi_seq = 0;
+	// Messages dropped because the queue was full (under midi_mutex). Logged on Close
+	uint64_t midi_dropped = 0;
 	// Sounded channels (16 bits for MIDI IN A). On stop, all-sound-off +
 	// all-notes-off goes only there. Blasting every channel costs 61ms of
 	// 31250bps serial, delaying whatever comes next (issue #15)
@@ -343,8 +352,11 @@ struct au_instance
 	void queue(UInt32 offset, const UInt8 *bytes, size_t n)
 	{
 		std::lock_guard<std::mutex> lock(midi_mutex);
-		if (midi_in.size() >= kMidiReserveMsgs)
-			midi_in.erase(midi_in.begin());
+		// Full: keep what is already waiting, in order, and drop this one
+		if (midi_in.size() >= kMidiReserveMsgs) {
+			midi_dropped++;
+			return;
+		}
 		msg m;
 		m.offset = offset;
 		m.seq = midi_seq++;
@@ -431,6 +443,11 @@ OSStatus au_close(void *self)
 	char b[320];
 	au->host_watch.summary_line(b, sizeof(b));
 	au->eng.log_line(b);
+	if (au->midi_dropped) {
+		std::snprintf(b, sizeof(b), "MIDI を %llu 件捨てた（1 ブロックの間に %zu 件を超えた）",
+		              (unsigned long long)au->midi_dropped, kMidiReserveMsgs);
+		au->eng.log_line(b);
+	}
 	if (au->observer) {
 		Block_release(au->observer);
 		au->observer = nullptr;
