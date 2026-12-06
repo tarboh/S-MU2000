@@ -3621,11 +3621,15 @@ public:
 				// **切る高さ・共振・立ち上がり・減衰 1・減衰 2**（3n rr 0B-0F）は
 				// 表の索引をずらす（6.180）。SysEx でも NRPN でも効く（6.235）。
 				// 打つ時点では RAM がまだ古いことがあるので、MIDI の控えを先に見る
+				const int pbri = m_cc[part].bri >= 0 ? m_cc[part].bri : part_bri(part);
+				const int pres = m_cc[part].res >= 0 ? m_cc[part].res : part_res(part);
+				const int dcut = std::clamp(drum_live(part, note, 0x0b) + pbri - 64, 0, 127);
+				const int dreso = std::clamp(drum_live(part, note, 0x0c) + pres - 64, 0, 127);
 				dr = nv::drum_note(m_rom, drec, att, nv::defaults(),
 				                   co < 0 ? 64 : co, fi < 0 ? 64 : fi,
 				                   drum_live(part, note, 0x0d),
-				                   drum_live(part, note, 0x0b),
-				                   drum_live(part, note, 0x0c),
+				                   dcut,
+				                   dreso,
 				                   drum_live(part, note, 0x0e),
 				                   drum_live(part, note, 0x0f),
 				                   drum_shift_cents(part));
@@ -3654,22 +3658,26 @@ public:
 			su.base32 = synth ? dr.v[0x32] : (c.has(0x32) ? c.reg[0x32] : dr.v[0x32]);
 			su.base33 = synth ? dr.v[0x33] : (c.has(0x33) ? c.reg[0x33] : dr.v[0x33]);
 			su.base34 = synth ? dr.v[0x34] : (c.has(0x34) ? c.reg[0x34] : dr.v[0x34]);
-			for (int i = 0; i < 0x40; i++)
-				if (drec && (dr.write & (u64(1) << i)) && i != 9
-				    && (synth || (i != 0x32 && i != 0x33 && i != 0x34
-				                  && !(i >= 0x20 && i <= 0x2b)
-				                  && i != 0x03 && i != 0x05 && i != 0x0a)))
-					m_poke(u32(slot) * 64 + u32(i), dr.v[i]);
-				else if (c.has(i) || (synth && (i == 9 || (i >= 0x32 && i <= 0x34))))
-					m_poke(u32(slot) * 64 + u32(i),
-					       i == 9 ? u16(att)
-					              : (i == 0x32 ? pan_reg(c, part, su.rnd_pan, su.base32)
-					              : (i == 0x0a ? lfo_reg(c.reg[0x0a], c, part)
-					              : (i == 0x33 ? send_reg(c, 0x33, false, m_cc[part].rev, c.cal_rev,
-					                                      su.rnd_drop, su.base33)
-					              : (i == 0x34 ? send_reg(c, 0x34, true, m_cc[part].cho, c.cal_cho,
-					                                      su.rnd_drop, su.base34)
-					                           : c.reg[i])))));
+			for (int i = 0; i < 0x40; i++) {
+				bool use_dr = drec && (dr.write & (u64(1) << i)) && i != 9
+				              && (synth || (i != 0x32 && i != 0x33 && i != 0x34
+				                            && !(i >= 0x20 && i <= 0x2b)
+				                            && i != 0x03 && i != 0x05 && i != 0x0a));
+				if (!use_dr && !(c.has(i) || (synth && (i == 9 || (i >= 0x32 && i <= 0x34)))))
+					continue;
+				u16 val = use_dr ? dr.v[i] : c.reg[i];
+				if (!use_dr) {
+					if (i == 0x00 && (val & 0x2000) == 0) val = cutoff_reg(val, c, part);
+					else if (i == 0x04) val = reso_reg(val, c, part);
+					else
+					if (i == 9) val = u16(att);
+					else if (i == 0x32) val = pan_reg(c, part, su.rnd_pan, su.base32);
+					else if (i == 0x0a) val = lfo_reg(c.reg[0x0a], c, part);
+					else if (i == 0x33) val = send_reg(c, 0x33, false, m_cc[part].rev, c.cal_rev, su.rnd_drop, su.base33);
+					else if (i == 0x34) val = send_reg(c, 0x34, true, m_cc[part].cho, c.cal_cho, su.rnd_drop, su.base34);
+				}
+				m_poke(u32(slot) * 64 + u32(i), val);
+			}
 
 			// **フィルタの第 2 段（ハイパス）は打つたびに式で書く**。実機は打つたびに
 			// 記録の byte20 × 16 にパートの HPF（0A pp 20）を足して書く（旋律と同じ式）。
