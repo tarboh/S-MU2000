@@ -133,9 +133,12 @@ inline std::string find_roms(const std::string &image_dir, bool with_cwd, std::s
 	}
 
 	for (const std::string &c : cand) {
-		const fs::path p = fs::path(full_path(c));
+		// fs::path from ANSI bytes throws on a code page that is not UTF-8
+		// (cp1251 and friends), which killed the search before it looked
+		// next to the binary. Build it through wchar_t instead
+		const fs::path p = path_from_ansi(full_path(c));
 		if (has_roms(p))
-			return p.string();
+			return path_to_ansi(p);
 		tried += "  " + p.string() + "\n";
 	}
 	return {};
@@ -146,11 +149,11 @@ inline std::string accept_roms_choice(const std::string &picked)
 {
 	if (picked.empty())
 		return {};
-	const fs::path p = fs::path(full_path(picked));
+	const fs::path p = path_from_ansi(full_path(picked));
 	if (has_roms(p))
-		return p.string();
+		return path_to_ansi(p);
 	if (has_roms(p / "roms"))
-		return (p / "roms").string();
+		return path_to_ansi(p / "roms");
 	return {};
 }
 
