@@ -145,6 +145,44 @@ public:
 	// （2026-09-17 に実機で確かめた）が、そのまま渡すと firmware の USB の受け口（0x042932）が
 	// 口の切り替えと読み、こちらが挟む `F5 <口>` と食い違う。範囲外の nn は読み捨てて口を変えない。
 	// 戻り値はバイトを回した口。`F5 nn` を読んだときは -1
+	//
+	// GM/GS ファイルは 10 チャンネルの音色を普通のバンクで選ぶ（Bank MSB 0）が、
+	// GM では 10 チャンネルは常にリズムなので、打楽器を期待している。
+	// XG では打楽器はバンク 126/127 なので、そのままではピアノになる
+	// （実機 MU2000 も同じ）。手持ちのライブラリを GM 音源と同じように鳴らすため、
+	// ポート A の 10 チャンネルに来たバンク 0〜63 は 127 に読み替える。
+	// 既定は切ってあり、S_MU2000_CH10_DRUMS=1 で入る（実機の鳴り方を変えないため）。
+	struct ch10_state { u8 status = 0, first = 0; int n = 0; };
+	ch10_state m_ch10[MIDI_PORTS];
+	static bool ch10_drums_enabled()
+	{
+		static const bool on = [] {
+			const char *v = std::getenv("S_MU2000_CH10_DRUMS");
+			return v && v[0] == '1' && v[1] == '\0';
+		}();
+		return on;
+	}
+	u8 ch10_drums_fix(int port, u8 byte)
+	{
+		if (port != 0 || !ch10_drums_enabled())
+			return byte;
+		if (byte >= 0xf8)                      // realtime は状態を壊さない
+			return byte;
+		ch10_state &s = m_ch10[port];
+		if (byte & 0x80) {
+			if (byte >= 0xf0) { s.status = 0; s.n = 0; return byte; }
+			s.status = byte;
+			s.n = 0;
+			return byte;
+		}
+		if (s.status != 0xb9)                  // ポート A の 10 チャンネルだけ
+			return byte;
+		if (s.n == 0) { s.first = byte; s.n = 1; return byte; }
+		s.n = 0;
+		if (s.first == 0 && byte <= 63)        // Bank MSB 0〜63 → 打楽器
+			return 127;
+		return byte;
+	}
 	int midi_in(u8 byte, int port = 0)
 	{
 		if (port < 0 || port >= MIDI_PORTS)
@@ -172,6 +210,8 @@ public:
 			}
 		}
 		const int to = m_cable[port];
+		if (to < MIDI_PORTS)
+			byte = ch10_drums_fix(to, byte);
 		if (to >= MIDI_PORTS) {                // 口 E は本体（firmware）には行かない。ボードだけが聞く
 			board_midi_in(byte);
 			return to;
