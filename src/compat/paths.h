@@ -27,6 +27,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,51 @@ inline std::string exe_dir()
 	if (!::realpath(buf.data(), real))
 		return detail::dir_of(std::string(buf.data()));
 	return detail::dir_of(std::string(real));
+#endif
+}
+
+// ---- An ANSI (code page) string and a std::filesystem::path, both ways.
+//
+// Everything here speaks ANSI: env(), full_path(), module_dir() all come back
+// as bytes in the code page, because the files are opened with std::fopen.
+// std::filesystem::path is not an ANSI box on Windows -- libstdc++ takes a
+// std::string as UTF-8 and throws std::system_error: Invalid argument on bytes
+// of any other code page. A folder named in Cyrillic is exactly that, and the
+// first such path used to kill ROM search before it looked at its own folder.
+// So convert through wchar_t, which is what the path actually stores.
+inline std::filesystem::path path_from_ansi(const std::string &s)
+{
+#if defined(_WIN32)
+	if (s.empty())
+		return {};
+	const int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), int(s.size()), nullptr, 0);
+	if (n <= 0)
+		return {};
+	std::wstring w(size_t(n), L'\0');
+	if (MultiByteToWideChar(CP_ACP, 0, s.c_str(), int(s.size()), w.data(), n) <= 0)
+		return {};
+	return std::filesystem::path(w);
+#else
+	return std::filesystem::path(s);
+#endif
+}
+
+// The other way, for the places that hand a path back to fopen
+inline std::string path_to_ansi(const std::filesystem::path &p)
+{
+#if defined(_WIN32)
+	const std::wstring &w = p.native();
+	if (w.empty())
+		return {};
+	const int n = WideCharToMultiByte(CP_ACP, 0, w.c_str(), int(w.size()), nullptr, 0, nullptr, nullptr);
+	if (n <= 0)
+		return {};
+	std::string s(size_t(n), '\0');
+	if (WideCharToMultiByte(CP_ACP, 0, w.c_str(), int(w.size()), s.data(), n, nullptr, nullptr) <= 0)
+		return {};
+	return s;
+#else
+	return p.string();
 #endif
 }
 

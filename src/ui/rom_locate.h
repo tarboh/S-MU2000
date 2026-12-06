@@ -51,7 +51,7 @@ inline std::string roms_bad_message(const std::string &picked)
 {
 	std::string missing;
 	for (const smu2000::fs::path &rel :
-	     smu2000::roms_missing(smu2000::fs::path(smu2000::full_path(picked))))
+	     smu2000::roms_missing(smu2000::path_from_ansi(smu2000::full_path(picked))))
 		missing += (missing.empty() ? "" : ", ") + rel.generic_string();
 	char buf[2048];
 	std::snprintf(buf, sizeof buf,
