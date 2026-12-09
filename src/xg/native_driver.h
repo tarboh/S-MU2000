@@ -3376,7 +3376,10 @@ public:
 			// いちばん古い押しの番号を探す
 			for (int i = 0; i < SLOTS; i++) {
 				const slot_use &s = m_slot[i];
-				if (s.on && s.part == part && s.keynote == note &&
+				// A slot already waiting for its (deferred) key-on to release is spent;
+				// counting it again would pick the same press for every later note-off
+				// and leave the newer presses sounding.
+				if (s.on && s.part == part && s.keynote == note && !s.off_wait &&
 				    (!want || s.inst < want))
 					want = s.inst;
 			}

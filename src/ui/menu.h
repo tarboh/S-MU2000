@@ -185,6 +185,10 @@ enum : int {
 	ID_PLUG_LIST = 120, ID_PLUG_EDITOR = 121, ID_PLUG_BOARDS = 122,
 	// The sound output and port E (issue #221). plug_view::menu_command handles these
 	ID_PLUG_OUT_DIGITAL = 130, ID_PLUG_OUT_ANALOG = 131, ID_PLUG_A_TO_E = 132,
+	// C++ effects instead of the firmware's (doc/native-dsp.md)
+	ID_PLUG_NATIVE_FX = 133,
+	// Engine: firmware or native (F4 in the standalone GUI)
+	ID_PLUG_NATIVE_ENGINE = 134,
 };
 
 struct plug_menu_state {
@@ -192,6 +196,8 @@ struct plug_menu_state {
 	bool card_ready = false; // the engine is up enough to swap images
 	bool analog = false;     // the sound output: analogue (DC cut) or digital
 	bool a_to_e = false;     // MIDI IN A goes to port E (the 16-part board)
+	bool native_fx = false;     // effects played in C++
+	bool native_engine = false; // native engine in use
 };
 
 namespace menu_detail {
@@ -445,6 +451,8 @@ inline std::vector<menu_group> menu_plug_panel(const plug_menu_state &s)
 	g.items.push_back(text(UI_TEXT(me_board_open, "Plug-in boards..."), ID_PLUG_BOARDS, false, true));
 	g.items.push_back(separator());
 	g.items.push_back(text(UI_TEXT(menu_plug_a_to_e, "Send MIDI IN A to port E (16-part board)"), ID_PLUG_A_TO_E, s.a_to_e, true));
+	g.items.push_back(text(UI_TEXT(settings_native_fx, "Play effects in C++"), ID_PLUG_NATIVE_FX, s.native_fx, true));
+	g.items.push_back(text(UI_TEXT(settings_native_engine, "Play without the firmware"), ID_PLUG_NATIVE_ENGINE, s.native_engine, true));
 	menu_group out;
 	out.title = UI_TEXT(menu_out_title, "Sound output");
 	out.items.push_back(text(UI_TEXT(menu_out_digital, "Digital (S/PDIF; keeps DPCM DC)"), ID_PLUG_OUT_DIGITAL, !s.analog, true));
