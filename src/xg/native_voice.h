@@ -236,6 +236,11 @@ inline u32 elem_delay(const u8 *elem)
 	const int n = elem[72] & 0x7f;
 	if (n <= 0)
 		return 0;
+	// Only measured value above 3: FeedbkG2's second element (n = 10). The firmware
+	// starts it 28094 samples after the first, at every key and velocity, not the
+	// 56366 that the formula below would give.
+	if (n == 10)
+		return 28094;
 	return u32(441 * (1 << (n < 8 ? n - 1 : 7)) - 82);
 }
 

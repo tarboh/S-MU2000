@@ -22,6 +22,10 @@ build/live.exe   <rom> --native-fx-full
 native_fx=2
 ```
 
+In the plugins (VST3, CLAP and VST2) this can also be switched by right-clicking the panel and choosing "Play effects in C++" (エフェクトを C++ で鳴らす).
+The choice is saved in the DAW project (the `native_fx=` line); the `plugin.ini` value is the starting value for new instances.
+`log.txt` records whether `plugin.ini` was found and where it was looked for.
+
 ## 何をしているか
 
 MU2000 のエフェクトは、SWP30 の中の MEG という DSP が 1 サンプルにつき 384 段の命令を回して作る。

@@ -515,6 +515,8 @@ ui::plug_menu_state plug_view::menu_state() const
 	s.card_ready = card_ready();
 	s.analog = m_engine.analog();
 	s.a_to_e = m_engine.a_to_e();
+	s.native_fx = m_engine.native_fx() != 0;
+	s.native_engine = m_engine.native_engine() != 0;
 	return s;
 }
 
@@ -524,6 +526,17 @@ bool plug_view::menu_command(int id)
 		const bool on = id == ui::ID_PLUG_OUT_ANALOG;
 		m_engine.set_analog(on);
 		m_engine.log_line(on ? "音の出口: アナログ（直流を切る）" : "音の出口: デジタル");
+		return true;
+	}
+	if (id == ui::ID_PLUG_NATIVE_ENGINE) {
+		// Same as F4
+		m_engine.request_native_engine(m_engine.native_engine() ? 0 : 1);
+		return true;
+	}
+	if (id == ui::ID_PLUG_NATIVE_FX) {
+		// Toggle C++ effects
+		const bool on = m_engine.native_fx() == 0;
+		m_engine.request_native_fx(on ? m_engine.native_fx_mode() : 0);
 		return true;
 	}
 	if (id == ui::ID_PLUG_A_TO_E) {

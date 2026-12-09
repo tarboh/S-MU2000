@@ -202,6 +202,23 @@ public:
 	int native_engine() const
 	{ return m_native_engine.load(std::memory_order_relaxed); }
 
+	// C++ effects (doc/native-dsp.md): 0 off / 1 effects only / 2 MEG not run.
+	// Applied by the audio thread in fill(), like request_native_engine.
+	// Saved in the DAW state. native_fx() returns the requested value.
+	void request_native_fx(int mode)
+	{
+		mode = mode < 0 ? 0 : (mode > 2 ? 2 : mode);
+		if (mode)
+			m_fx_mode.store(mode, std::memory_order_relaxed);
+		m_native_fx.store(mode, std::memory_order_relaxed);
+		m_want_nfx.store(mode, std::memory_order_release);
+	}
+	int native_fx() const
+	{ return m_native_fx.load(std::memory_order_relaxed); }
+	// Mode used when switching on (plugin.ini's native_fx, else 2)
+	int native_fx_mode() const
+	{ return m_fx_mode.load(std::memory_order_relaxed); }
+
 	// **重さを一覧に出す**。fill() 1 回にかかった時間の、
 	// その区間の長さに対する割合（100% を越えると音が途切れる）。
 	// 毎回振れるので、大きい側へはすぐ、小さい側へはゆっくり寄せる
@@ -354,6 +371,10 @@ private:
 	std::atomic<void *> m_wg_want{nullptr};
 	void *m_wg_sent = nullptr;
 	std::atomic<int> m_native_engine{0};
+	// C++ effects: pending request (-1 = none), current value, mode used when on
+	std::atomic<int> m_want_nfx{-1};
+	std::atomic<int> m_native_fx{0};
+	std::atomic<int> m_fx_mode{2};
 	ui::cpu_meter m_cpu_meter;     // recent CPU load, measured in audio time
 	ui::driver m_drv;
 

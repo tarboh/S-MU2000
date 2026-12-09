@@ -371,8 +371,14 @@ void engine::boot()
 	// 再生頭の 1,000 個越えのパート設定の洪水は、Automation の種
 	// （automation_host.h の seed_values）で直列に載せる前に弾く
 	int fast_midi = 0;
-	if (const std::string local = smu2000::config_dir(); !local.empty())
-		if (std::FILE *f = std::fopen(smu2000::join(local, "plugin.ini").c_str(), "rb")) {
+	// Log whether plugin.ini was found, and where
+	const std::string ini_dir = smu2000::config_dir();
+	bool ini_found = false;
+	if (ini_dir.empty())
+		logf("plugin.ini: settings folder unknown (%%LOCALAPPDATA%% is empty), not read");
+	if (!ini_dir.empty())
+		if (std::FILE *f = std::fopen(smu2000::join(ini_dir, "plugin.ini").c_str(), "rb")) {
+			ini_found = true;
 			char line[256];
 			while (std::fgets(line, sizeof(line), f)) {
 				if (!std::strncmp(line, "threaded=", 9))
@@ -396,6 +402,8 @@ void engine::boot()
 			}
 			std::fclose(f);
 		}
+	if (!ini_dir.empty() && !ini_found)
+		logf("plugin.ini: %s not found (using defaults)", smu2000::join(ini_dir, "plugin.ini").c_str());
 	// 一覧やエディタで音色の名前と楽器の絵を利用者の ROM から読む（xg/voices.h）。
 	// gui.exe と同じ
 	ui::xgui::set_voice_rom(mu->program_rom());
@@ -408,10 +416,18 @@ void engine::boot()
 	m_threaded = threaded;
 	if (!threaded)
 		logf("plugin.ini: threaded=0（スレーブを別スレッドにしない）");
-	if (native_fx) {
-		mu->set_native_fx(native_fx);
-		logf(native_fx >= 2 ? "plugin.ini: native_fx=2（MEG を回さず C++ のエフェクトで鳴らす）"
-		                    : "plugin.ini: native_fx=1（C++ のエフェクトを足す）");
+	if (native_fx > 2)
+		native_fx = 2;
+	if (native_fx > 0)
+		m_fx_mode.store(native_fx, std::memory_order_relaxed);
+	// A request made before boot (menu or DAW state) overrides the ini value
+	if (m_want_nfx.load(std::memory_order_acquire) < 0) {
+		if (native_fx) {
+			mu->set_native_fx(native_fx);
+			logf(native_fx >= 2 ? "plugin.ini: native_fx=2（MEG を回さず C++ のエフェクトで鳴らす）"
+			                    : "plugin.ini: native_fx=1（C++ のエフェクトを足す）");
+		}
+		m_native_fx.store(native_fx, std::memory_order_relaxed);
 	}
 	// gui / live が残した設定で起動する。**読むだけで書かない。**VST3 の中で
 	// 変えたものは DAW のプロジェクトに残るし、何枚も挿されたときに
@@ -496,6 +512,8 @@ void engine::boot()
 
 	if (native_engine) {
 		mu->set_native_engine(native_engine);
+		// Record the engine, as the boot-cache path does (the list's "Engine:" reads this)
+		m_native_engine.store(native_engine);
 		logf("plugin.ini: native_engine=1（SH-2 は要るときだけ回す）");
 		if (voicecache && smu2000::voicecache::load(*mu, smu2000::voicecache::key(*mu)))
 			logf("写し取り: %d 音色を前の写しから", int(mu->native_cal_count()));
@@ -731,6 +749,13 @@ void engine::fill(float *left, float *right, int n, const float *in_l, const flo
 	if (const int want = m_want_native.exchange(-1); want >= 0) {
 		m_mu->set_native_engine(want);
 		m_native_engine.store(want);
+		logf(want ? "engine: native (SH-2 runs only when needed)" : "engine: firmware");
+	}
+	// Apply a pending C++ effects request
+	if (const int want = m_want_nfx.exchange(-1, std::memory_order_acq_rel); want >= 0) {
+		m_mu->set_native_fx(want);
+		logf(want >= 2 ? "effects: C++ (MEG not run)" : want == 1 ? "effects: C++ (MEG also run)"
+		                                                         : "effects: firmware (MEG)");
 	}
 	// Forward a changed workgroup want to the machine (holding m_machine)
 	if (void *want = m_wg_want.load(std::memory_order_acquire); want != m_wg_sent) {
@@ -1022,6 +1047,9 @@ std::vector<uint8_t> engine::with_settings(std::vector<uint8_t> blob)
 	if (blob.empty())
 		return blob;
 	std::string text = std::string("analog=") + (analog() ? "1" : "0") + "\na_to_e=" + (a_to_e() ? "1" : "0") + "\n";
+	// Not before boot: the ini value isn't known yet
+	if (state() == status::ready || m_want_nfx.load(std::memory_order_acquire) >= 0)
+		text += "native_fx=" + std::to_string(native_fx()) + "\n";
 	// 起動の前（戻す予定の状態を返すとき）は、戻す予定のボードをそのまま
 	text += state() == status::ready && m_mu ? board_lines() : m_boards_to_apply;
 	const uint32_t len = uint32_t(text.size());
@@ -1055,6 +1083,8 @@ std::string engine::take_settings(const uint8_t *&p, size_t &n)
 			set_analog(line.back() == '1');
 		else if (line == "a_to_e=1" || line == "a_to_e=0")
 			set_a_to_e(line.back() == '1');
+		else if (line == "native_fx=0" || line == "native_fx=1" || line == "native_fx=2")
+			request_native_fx(line.back() - '0');
 		else if (!line.empty())
 			boards += line + "\n";
 	}
