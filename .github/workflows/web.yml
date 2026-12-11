@@ -19,7 +19,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: emscripten-core/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021 # v14
         with:
-          version: 7.0.4
+          version: 7.0.5
           actions-cache-folder: .emsdk-cache
       - run: npm ci
         working-directory: web
