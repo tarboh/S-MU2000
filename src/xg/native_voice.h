@@ -100,6 +100,7 @@ constexpr u32 VEL_CURVE  = 0x1E5E5E;   // 強さの曲線（128 バイトの行�
 // パートの目盛り（0-128）に足す。中身は 3 × 索引
 constexpr u32 AMP_ASSIGN_TAB = 0x1E6899;
 
+constexpr u32 ELEM_DELAY_TAB = 0x1E69F0;   // 要素の遅れ（16bit × 16。0.5ms 単位。索引は記録の byte72）
 constexpr u32 LEVEL_TAB  = 0x1E6798;   // 0-127 → 減衰（128 バイトの行が並ぶ。行 1 が 0x1E6818）
 constexpr u32 SLOT_TABLE = 0x1F4F58;   // スロット番号 → レジスタの先頭（4 バイト × 64）
 constexpr u32 CUTOFF_TAB = 0x1E5B58;   // フィルタの切る高さ（16bit。索引は記録の byte37）
@@ -222,8 +223,10 @@ inline int key_pivot(const u8 *elem) { return elem[20]; }
 
 // 要素を**遅らせて鳴らす**段（byte72）。
 //
-//   遅れ = 441 * 2^(n-1) - 82   サンプル
+//   遅れ = 表[n] * 0.5ms - 82   サンプル
 //
+// 表は ROM にある（`ELEM_DELAY_TAB`。6.241）。前は 441 * 2^(n-1) の式で、
+// 合っていたのは n が 4 まで。n = 10 の FeedbkG2 は倍遅れていた（issue #278）。
 // **実機の 1 つ目の押鍵から 2 つ目の押鍵まで**を測り直した（6.176）。
 // MusicBox（n=3）が 1682、SynStrings 1/2 と FrenchHorn（n=2）が 800 で、
 // 鍵 48・60・72 のどれでも同じ。前の `- 130` は 48 サンプル短かった。
@@ -231,12 +234,12 @@ inline int key_pivot(const u8 *elem) { return elem[20]; }
 // **48 サンプルでも聞こえる**。FrenchHorn は 2 つの要素が 9 目盛りだけ
 // ずれていて、そのうなりで音ができている。片方が 48 サンプルずれると
 // うなりの位相が 0.2 秒ずれて、波形が丸ごと合わなくなる
-inline u32 elem_delay(const u8 *elem)
+inline u32 elem_delay(const u8 *rom, const u8 *elem)
 {
 	const int n = elem[72] & 0x7f;
 	if (n <= 0)
 		return 0;
-	return u32(441 * (1 << (n < 8 ? n - 1 : 7)) - 82);
+	return u32(rd16(rom, ELEM_DELAY_TAB + u32(n < 15 ? n : 15) * 2)) * 441 / 20 - 82;
 }
 
 // **波形を選ぶときの鍵**。実機は「その要素が実際に出す高さ」で選ぶので、
