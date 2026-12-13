@@ -152,7 +152,23 @@ public:
 	// （実機 MU2000 も同じ）。手持ちのライブラリを GM 音源と同じように鳴らすため、
 	// ポート A の 10 チャンネルに来たバンク 0〜63 は 127 に読み替える。
 	// 既定は切ってあり、S_MU2000_CH10_DRUMS=1 で入る（実機の鳴り方を変えないため）。
-	struct ch10_state { u8 status = 0, first = 0; int n = 0; };
+	//
+	// 読み替えるのは「曲がまだモードを決めていない間」だけにする。最初のリセット
+	// （XG System On、GM System On、GS Reset）が来たら、あとは実機どおりに任せる:
+	// GS の曲で 10 チャンネルを普通の音色にしたもの、XG の曲でわざと 10 パートに
+	// 音色を置いたものは、そのまま鳴る。リセットの無いファイル（GM のつもりで
+	// バンク 0 を書いたもの）だけが読み替えの世話になる。
+	// GM2 System On（F0 7E 7F 09 03 F7）では解除しない: firmware 側の受け口が
+	// 09 01 しか見ていない（src/mu2000.cpp）ので、解除すると GM2 の曲がまた
+	// ピアノに戻る。あちらが 09 03 を扱うようになったら、ここに足す。
+	struct ch10_state {
+		u8 status = 0, first = 0;
+		int n = 0;
+		u8 sx[12] = {};
+		int sxn = 0;
+		bool in_sx = false;
+		bool armed = true;                     // リセットが来るまでは読み替える
+	};
 	ch10_state m_ch10[MIDI_PORTS];
 	static bool ch10_drums_enabled()
 	{
@@ -162,6 +178,19 @@ public:
 		}();
 		return on;
 	}
+	// SysEx の中身（F0 と F7 を除く）がリセットかどうか
+	static bool ch10_reset_sysex(const u8 *sx, int n)
+	{
+		if (n >= 4 && sx[0] == 0x7e && sx[2] == 0x09 && sx[3] == 0x01)          // GM System On
+			return true;
+		if (n >= 7 && sx[0] == 0x43 && (sx[1] & 0xf0) == 0x10 && sx[2] == 0x4c && sx[3] == 0x00 &&
+		    sx[4] == 0x00 && sx[5] == 0x7e && sx[6] == 0x00)                    // XG System On
+			return true;
+		if (n >= 9 && sx[0] == 0x41 && sx[2] == 0x42 && sx[3] == 0x12 && sx[4] == 0x40 && sx[5] == 0x00 &&
+		    sx[6] == 0x7f && sx[7] == 0x00 && sx[8] == 0x41)                    // GS Reset
+			return true;
+		return false;
+	}
 	u8 ch10_drums_fix(int port, u8 byte)
 	{
 		if (port != 0 || !ch10_drums_enabled())
@@ -169,12 +198,31 @@ public:
 		if (byte >= 0xf8)                      // realtime は状態を壊さない
 			return byte;
 		ch10_state &s = m_ch10[port];
+		if (s.in_sx) {
+			if (byte == 0xf7) {
+				if (ch10_reset_sysex(s.sx, s.sxn))
+					s.armed = false;       // モードは曲が決めた
+				s.in_sx = false;
+				s.sxn = 0;
+				return byte;
+			}
+			if (byte & 0x80) {                 // 途中で切れた SysEx
+				s.in_sx = false;
+				s.sxn = 0;
+			} else {
+				if (s.sxn < int(sizeof s.sx))
+					s.sx[s.sxn++] = byte;
+				return byte;
+			}
+		}
 		if (byte & 0x80) {
-			if (byte >= 0xf0) { s.status = 0; s.n = 0; return byte; }
-			s.status = byte;
+			if (byte == 0xf0) { s.in_sx = true; s.sxn = 0; }
+			s.status = byte < 0xf0 ? byte : 0;     // SysEx・システムの間はチャンネル状態を消す
 			s.n = 0;
 			return byte;
 		}
+		if (!s.armed)                          // リセット済み: 実機どおりに任せる
+			return byte;
 		if (s.status != 0xb9)                  // ポート A の 10 チャンネルだけ
 			return byte;
 		if (s.n == 0) { s.first = byte; s.n = 1; return byte; }
