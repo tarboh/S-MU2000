@@ -235,6 +235,11 @@ tresult PLUGIN_API plug_view::queryInterface(const TUID iid, void **obj)
 		*obj = static_cast<IPlugView *>(this);
 		return kResultOk;
 	}
+	if (FUnknownPrivate::iidEqual(iid, IPlugViewContentScaleSupport::iid)) {
+		addRef();
+		*obj = static_cast<IPlugViewContentScaleSupport *>(this);
+		return kResultOk;
+	}
 	*obj = nullptr;
 	return kNoInterface;
 }
@@ -318,23 +323,55 @@ int plug_view::logical_w() const
 {
 	return std::clamp(int(m_w / m_scale + 0.5), VIEW_W_MIN, VIEW_W_MAX);
 }
-int plug_view::reported_width() const  { return m_scale_known ? int(m_w / m_scale + 0.5) : m_w; }
-int plug_view::reported_height() const { return m_scale_known ? int(m_h / m_scale + 0.5) : m_h; }
+int plug_view::reported_width() const  { return m_divide ? int(m_w / m_scale + 0.5) : m_w; }
+int plug_view::reported_height() const { return m_divide ? int(m_h / m_scale + 0.5) : m_h; }
+int plug_view::min_w() const { return int(VIEW_W_MIN * m_scale + 0.5); }
 
 // 開いた直後の onSize の幅が、getSize で答えた幅のちょうど拡大率倍（2% 以内）なら、ホストは拡大率を掛ける側。
 // 答えた幅のままなら掛けない側。どちらも 1 度決めたらこの画面のあいだは変えない。ホストの窓が無いうち
-// （attached の前に onSize が来るホスト）は、attached で決める
+// （attached の前に onSize が来るホスト）は、attached で決める。
+// 拡大率をくれたホスト（setContentScaleFactor）は掛けない約束なので、ふつうは答えた幅のままで来る。
+// それでも掛けてきたら、くれないホストと同じに割る
 void plug_view::detect_scale()
 {
 	if (m_scale_known || !m_window || !m_offered_w || !m_first_on_w)
 		return;
-	const double s = m_window->host_scale();
+	const double s = m_content_scale > 0 ? m_content_scale : m_window->host_scale();
 	const double r = double(m_first_on_w) / m_offered_w;
 	m_scale_known = true;
-	if (s > 1.01 && r > s * 0.98 && r < s * 1.02)
+	if (s > 1.01 && r > s * 0.98 && r < s * 1.02) {
 		m_scale = s;
+		m_divide = true;
+	}
 	engine::trace("view scale (x1000: host, used)", this, (long long)(s * 1000 + 0.5), (long long)(m_scale * 1000 + 0.5));
 	m_engine.set_view_width(logical_w());
+}
+
+tresult PLUGIN_API plug_view::setContentScaleFactor(ScaleFactor factor)
+{
+	engine::trace("view content scale (x1000)", this, (long long)(factor * 1000 + 0.5));
+	if (!(factor >= 0.5f && factor <= 8.0f))
+		return kResultFalse;
+	// 今の覚える幅を、新しい拡大率の実の幅へ。この先 ViewRect は実の大きさ、ホストは掛けない
+	const int logical = logical_w();
+	m_content_scale = factor;
+	m_scale = factor;
+	m_divide = false;
+	ViewRect want(0, 0, std::max(int(logical * m_scale + 0.5), min_w()), 0);
+	checkSizeConstraint(&want);
+	if (want.getWidth() != m_w || want.getHeight() != m_h) {
+		// 開いている窓は、ホストに大きさを変えてもらう（ホストが onSize を呼ぶ）。
+		// まだ窓が無ければ、次の getSize がこの大きさを答える
+		if (!(m_window && m_frame && m_frame->resizeView(this, &want) == kResultTrue)) {
+			m_w = want.getWidth();
+			m_h = want.getHeight();
+			if (m_window)
+				m_window->set_size(m_w, m_h);
+			m_impl->panel.resize(m_w, m_h);
+		}
+	}
+	m_engine.set_view_width(logical_w());
+	return kResultTrue;
 }
 
 tresult PLUGIN_API plug_view::onSize(ViewRect *r)
@@ -342,8 +379,8 @@ tresult PLUGIN_API plug_view::onSize(ViewRect *r)
 	if (!r)
 		return kInvalidArgument;
 	const int was = m_w;
-	m_w = std::max<int32>(r->getWidth(), 640);
-	m_h = std::max<int32>(r->getHeight(), 180);
+	m_w = std::max<int32>(r->getWidth(), min_w());
+	m_h = std::max<int32>(r->getHeight(), int(180 * m_scale + 0.5));
 	// Hosts also call this with the size they were just given, which is not
 	// the user resizing anything
 	if (!m_scale_known && m_offered_w && !m_first_on_w)
@@ -375,8 +412,9 @@ tresult PLUGIN_API plug_view::checkSizeConstraint(ViewRect *rect)
 		return kInvalidArgument;
 	// 横に長い機械なので、縦横比はこちらで決めてしまう。上の帯は比の外に
 	// 足す（gui.exe の窓と同じ）。足さないと絵が高さで決まって左右が余る
-	const int w = std::max<int32>(rect->getWidth(), 640);
-	const int h = std::max<int32>(w * ui::LOGICAL_H / ui::LOGICAL_W + m_impl->panel.top_inset(), 180);
+	const int w = std::max<int32>(rect->getWidth(), min_w());
+	const int h = std::max<int32>(w * ui::LOGICAL_H / ui::LOGICAL_W + m_impl->panel.top_inset(),
+	                              int(180 * m_scale + 0.5));
 	rect->right = rect->left + w;
 	rect->bottom = rect->top + h;
 	return kResultTrue;

@@ -24,6 +24,7 @@
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -640,6 +641,24 @@ public:
 	bool dead = false;
 };
 
+// 画面の大きさを変えてほしいと言われたら、そのまま onSize で返すホストの枠（試験 0d）
+class resize_frame : public IPlugFrame
+{
+public:
+	tresult PLUGIN_API queryInterface(const TUID, void **obj) override { *obj = nullptr; return kNoInterface; }
+	uint32 PLUGIN_API addRef() override  { return 1; }
+	uint32 PLUGIN_API release() override { return 1; }
+	tresult PLUGIN_API resizeView(IPlugView *view, ViewRect *r) override
+	{
+		calls++;
+		last_w = r ? r->getWidth() : 0;
+		if (view && r)
+			view->onSize(r);
+		return kResultTrue;
+	}
+	int calls = 0, last_w = 0;
+};
+
 // このプロセスのスレッドの数（Windows のみ。ほかは -1）
 int thread_count()
 {
@@ -787,6 +806,88 @@ int run_fl(IPluginFactory *fac, const TUID cid, double rate, int block, bool (*e
 		_putenv("S_MU2000_TEST_HOST_SCALE=");
 		std::printf("%s: 拡大率 1.5 を掛けるホストで開き直しても幅が増えない（%d → %d → %d）\n",
 		            ok ? "OK" : "NG", got[0], got[1], got[2]);
+		if (!ok)
+			bad++;
+	}
+
+	// 0d. 拡大率をくれるホストのまね（issue #246。IPlugViewContentScaleSupport）。開くたびに
+	//     setContentScaleFactor(1.5) を呼び、getSize の大きさのまま窓を作る（掛けない）。
+	//     - 3 回開き直しても、答える幅は覚えている幅の 1.5 倍のまま
+	//     - 広げて閉じると、次も広げた大きさで開く（覚えるのは 1.5 で割った幅）
+	//     - 開いている間に拡大率が 1.0 に変わると、resizeView で 1.5 で割った大きさを頼む
+	//     最後に拡大率 1 で元の幅へ戻して閉じる（0b と同じく、使う人の覚えを書き換えないように）
+	{
+		instance in;
+		if (!make_instance(fac, cid, in)) { std::printf("NG: 作れない\n"); return 1; }
+		start_instance(in, rate, block);
+		resize_frame frame;
+		int logical = 0;
+		if (IPlugView *view = in.ctrl->createView(ViewType::kEditor)) {
+			ViewRect vr{};
+			view->getSize(&vr);
+			logical = vr.getWidth();
+			view->release();
+		}
+		// 開いて、drag_to が 0 でなければその幅へ広げ、later が 0 でなければ拡大率を変えて閉じる。
+		// w は開いたときに getSize が答えた幅
+		auto open = [&](float factor, int drag_to, float later, int &w) -> bool {
+			IPlugView *view = in.ctrl->createView(ViewType::kEditor);
+			if (!view)
+				return false;
+			IPlugViewContentScaleSupport *cs = nullptr;
+			if (view->queryInterface(IPlugViewContentScaleSupport::iid, reinterpret_cast<void **>(&cs)) != kResultOk || !cs) {
+				view->release();
+				return false;
+			}
+			view->setFrame(&frame);
+			bool r = cs->setContentScaleFactor(factor) == kResultTrue;
+			ViewRect vr{};
+			view->getSize(&vr);
+			w = vr.getWidth();
+			std::unique_ptr<probe_host> host(probe_host_create());
+			r = r && host->create(vr.getWidth(), vr.getHeight()) && host->attach(view);
+			if (r) {
+				view->onSize(&vr);
+				host->show();
+				host->pump(0.2);
+				if (drag_to) {
+					ViewRect want(0, 0, drag_to, vr.getHeight());
+					view->checkSizeConstraint(&want);
+					view->onSize(&want);
+				}
+				if (later > 0)
+					cs->setContentScaleFactor(later);
+				view->removed();
+			}
+			host->destroy();
+			view->setFrame(nullptr);
+			cs->release();
+			view->release();
+			return r;
+		};
+		int got[3] = {}, dragged = 0, scaled = 0, restored = 0;
+		bool ok = logical > 0;
+		for (int round = 0; ok && round < 3; round++)
+			ok = open(1.5f, 0, 0, got[round]);
+		const int want_w = int(logical * 1.5 + 0.5);
+		ok = ok && got[0] == want_w && got[1] == want_w && got[2] == want_w;
+		ok = ok && open(1.5f, want_w + 300, 0, scaled);     // 広げる
+		ok = ok && open(1.5f, 0, 0, dragged);               // 広げた大きさで開く
+		ok = ok && std::abs(dragged - (want_w + 300)) <= 1;
+		frame.calls = 0;
+		ok = ok && open(1.5f, 0, 1.0f, scaled);             // 開いている間に 1.0 へ
+		ok = ok && frame.calls == 1 && std::abs(frame.last_w - int(dragged / 1.5 + 0.5)) <= 1;
+		open(1.0f, logical, 0, restored);                   // 元の幅へ戻す
+		in.proc->setProcessing(false);
+		in.comp->setActive(false);
+		in.comp->terminate();
+		in.ctrl->terminate();
+		in.proc->release();
+		in.ctrl->release();
+		in.comp->release();
+		std::printf("%s: 拡大率をくれるホスト（1.5）で開き直しても幅が同じ（%d → %d → %d → %d）、"
+		            "広げた幅を覚える（%d）、1.0 へ変わると %d を頼む\n",
+		            ok ? "OK" : "NG", logical, got[0], got[1], got[2], dragged, frame.last_w);
 		if (!ok)
 			bad++;
 	}

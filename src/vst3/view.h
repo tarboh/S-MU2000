@@ -15,6 +15,7 @@
 #pragma once
 
 #include "pluginterfaces/gui/iplugview.h"
+#include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 
 #include "plug_window.h"
 
@@ -44,7 +45,7 @@ class plug_window;
 // a panel key.
 plug_key plug_key_of_button(int button);
 
-class plug_view : public Steinberg::IPlugView
+class plug_view : public Steinberg::IPlugView, public Steinberg::IPlugViewContentScaleSupport
 {
 public:
 	// owner は engine を持つプラグイン本体（VST3 の IEditController）。画面が生きている間は参照を
@@ -73,6 +74,14 @@ public:
 	Steinberg::tresult PLUGIN_API setFrame(Steinberg::IPlugFrame *frame) override;
 	Steinberg::tresult PLUGIN_API canResize() override;
 	Steinberg::tresult PLUGIN_API checkSizeConstraint(Steinberg::ViewRect *rect) override;
+
+	// ---- IPlugViewContentScaleSupport (issue #246)
+	// The host tells the view the display scale. Once it has, every ViewRect is
+	// physical pixels and the host scales nothing itself: getSize answers the
+	// remembered (logical) width times the factor, and the width is saved
+	// divided by it. Cubase 13/15 on Windows guess the scale on their own when a
+	// view does not take it, and not the same way on every open
+	Steinberg::tresult PLUGIN_API setContentScaleFactor(ScaleFactor factor) override;
 
 	// ---- Called by the platform window (view_win.cpp / view_mac.mm),
 	// already inside a frame: dl is the background draw list to paint into.
@@ -140,12 +149,18 @@ private:
 	// The host resized the editor while it was open: the width is written
 	// to the settings folder when the window goes (view.cpp, last_width)
 	bool m_resized = false;
-	// ホストが getSize の大きさに画面の拡大率を掛けて窓を作るか（issue #246）。Windows の Cubase・REAPER は、
-	// 150% の画面で 1500 と答えると 2250 の窓を作り、onSize で 2250 を渡してくる。それをそのまま覚えると、
-	// 次に開くときまた 1.5 倍される。開いた直後の onSize が、答えた幅のちょうど拡大率倍なら、そのホストは
-	// 掛ける側だと見て、m_scale で割った幅を答え・覚える。掛けないホストでは 1 のまま
+	// 窓の実の幅（m_w）と、覚える幅（論理の幅）の比。覚える幅は m_w / m_scale（issue #246）。
+	//
+	// ホストが setContentScaleFactor で拡大率をくれたら、m_scale はその値で、getSize は実の幅をそのまま
+	// 答える（ホストは掛けない約束）。くれないホストは、getSize の大きさに自分で拡大率を掛けて窓を作る
+	// ことがある（Windows の Cubase・REAPER は 150% の画面で 1500 と答えると 2250 の窓を作り、onSize で
+	// 2250 を渡してくる）。開いた直後の onSize が、答えた幅のちょうど拡大率倍なら、そのホストは掛ける側
+	// だと見て、m_scale で割った幅を答える（m_divide）。どちらでもなければ 1 のまま
 	double m_scale = 1.0;
 	bool m_scale_known = false;
+	bool m_divide = false;                  // getSize に m_scale で割った幅を答える
+	double m_content_scale = 0;             // setContentScaleFactor でもらった値。0 はまだ
+	int min_w() const;                      // 実の幅の下限（論理の 640 を実へ）
 	int m_offered_w = 0;                    // getSize で最後に答えた幅
 	int m_first_on_w = 0;                   // その後、最初に onSize で来た幅
 	void detect_scale();
