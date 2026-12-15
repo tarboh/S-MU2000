@@ -2021,7 +2021,7 @@ int main(int argc, char **argv)
 					continue;
 				if (!fallback)
 					fallback = e2;
-				if (!xg::nv::elem_delay(e2)) { fallback = e2; break; }
+				if (!xg::nv::elem_delay(rom, e2)) { fallback = e2; break; }
 			}
 			if (fallback)
 				elem = fallback;

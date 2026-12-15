@@ -293,7 +293,7 @@ void sampling_editor::preset_pane(bridge &br)
 		row(UI_TEXT(pv_row_lfo_depth, "LFO to pitch/filter/amp"), [&](int e) { ImGui::Text("%d / %d / %d", el[e][14], el[e][15], el[e][16]); });
 		row(UI_TEXT(pv_row_delay, "Delayed start"), [&](int e) {
 			if (el[e][72])
-				ImGui::Text("%.0f ms", double(xg::nv::elem_delay(el[e])) / 44.1);
+				ImGui::Text("%.0f ms", double(xg::nv::elem_delay(rom, el[e])) / 44.1);
 			else
 				ImGui::TextDisabled("-");
 		});

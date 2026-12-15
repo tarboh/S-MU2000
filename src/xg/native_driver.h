@@ -128,6 +128,10 @@ public:
 		// 鳴らなかった（離した印の付いたスロットへ遅れて鍵が押されていた）
 		bool keyed = false;
 		bool off_wait = false;
+		// **鍵はもう離した**（音はダンパー・ソステヌート・押鍵待ちで残っている）。
+		// 次の離しはこの押しを数えない。数えると同じ押しばかり選んで、
+		// あとから押した音が止まらない（6.241、issue #278）
+		bool lifted = false;
 		u32 tpos = 0;                   // フィルタの包絡線の、つぎに書く段
 		u64 tstart = 0;                 // 鳴らし始めた時刻
 		bool held = false;              // ダンパーで離しを待たせている
@@ -1837,7 +1841,7 @@ private:
 		//（6.189）。レジスタは要素をまとめて先に書くが、実機の
 		// 10ms 刻みは**その要素が実際に打たれてから**始まる。
 		// 書いた時刻から数えると、1 目ぶん早く進んでいた
-		const u64 dly = s.elem ? nv::elem_delay(s.elem) : 0;
+		const u64 dly = s.elem ? nv::elem_delay(m_rom, s.elem) : 0;
 		s.fnext = (m_eg_have && eg_grid())
 		        ? eg_after(u64(s64(s.tstart + dly) + EG_LAG)) + skip
 		        : u64(s64(s.tstart + dly + at0 + skip) + EG_LAG);
@@ -2159,8 +2163,10 @@ private:
 		for (int i = 0; i < SLOTS; i++) {
 			slot_use &s = m_slot[i];
 			if (s.on && s.held && s.part == part) {
+				// **待たせていたスロットだけ**離す。同じ鍵を全部離すと、
+				// 踏んでいる間に弾き直してまだ押している音まで切れる（6.241）
 				s.held = false;
-				note_off(part, s.keynote, true);
+				let_go(i);
 			} else if (s.caught && s.part == part && !s.on && s.rel && s.elem) {
 				// **ペダルで拾っていた音を離し直す**（6.164）
 				s.caught = false;
@@ -2176,8 +2182,9 @@ private:
 			slot_use &s = m_slot[i];
 			if (s.sost && s.part == part) {
 				s.sost = false;
-				if (s.on)
-					note_off(part, s.keynote);
+				// 鍵をまだ押している音は、踏むのをやめても鳴り続ける（6.241）
+				if (s.on && s.lifted)
+					let_go(i);
 			}
 		}
 	}
@@ -3319,7 +3326,7 @@ public:
 				             part, note, vel, pc.vol, c ? c->cal_vol : -9, pc.expr, c ? c->cal_expr : -9,
 				             pc.pan, c ? c->cal_pan : -9, su.att, note_att(su, part));
 			// byte72 が 0 でなければ、その要素は遅れて鳴る
-			pend.push_back({ slot_bits::of(slot), nv::elem_delay(el) });
+			pend.push_back({ slot_bits::of(slot), nv::elem_delay(m_rom, el) });
 			nwrote++;
 			any = true;
 		}
@@ -3376,7 +3383,7 @@ public:
 			// いちばん古い押しの番号を探す
 			for (int i = 0; i < SLOTS; i++) {
 				const slot_use &s = m_slot[i];
-				if (s.on && s.part == part && s.keynote == note &&
+				if (s.on && !s.lifted && s.part == part && s.keynote == note &&
 				    (!want || s.inst < want))
 					want = s.inst;
 			}
@@ -3392,16 +3399,59 @@ public:
 			if (debug_on())
 				std::fprintf(stderr, "off part=%d note=%d slot=%d clock=%llu%s\n", part, note, i,
 				             (unsigned long long)m_clock, s.keyed ? "" : "（押す前。押してから離す）");
-			// **まだ鍵を押していない音の離しは、押した直後まで待たせる**（key_on）
-			if (!s.keyed) {
-				s.off_wait = true;
-				any = true;
-				continue;
-			}
-			release_slot(i);
+			s.lifted = true;
+			let_go(i);
 			any = true;
 		}
 		return any;
+	}
+
+	// 鍵を離したスロット 1 つを止めにかかる。ペダルが残していれば release_slot が待たせる
+	void let_go(int i)
+	{
+		slot_use &s = m_slot[i];
+		if (s.keyed) {
+			release_slot(i);
+			return;
+		}
+		// **遅れて鳴る要素は、鳴る前に離したら鳴らさない**（6.241）。
+		// 実機はキーオンを出さない。ペダルが残しているときは鳴らす
+		if (s.elem && nv::elem_delay(m_rom, s.elem) &&
+		    (!s.sfx || drum_rcv_note_off(s.part, s.keynote))) {
+			if (m_cc[s.part].damper && !s.hard) {
+				s.held = true;
+			} else if (!sost_keeps(i)) {
+				unpend(i);
+				s.on = false;
+			}
+			return;
+		}
+		// **まだ鍵を押していない音の離しは、押した直後まで待たせる**（key_on）
+		s.off_wait = true;
+	}
+
+	// ソステヌートが残す音か。**残しているのは鍵**で、踏んだまま同じ鍵を
+	// 弾き直して離すと、実機はその音もペダルを上げるまで残す（6.241）
+	bool sost_keeps(int i)
+	{
+		slot_use &s = m_slot[i];
+		if (s.sost || s.hard || !m_cc[s.part].sost_on)
+			return s.sost;
+		for (const slot_use &o : m_slot)
+			if (o.on && o.sost && o.part == s.part && o.keynote == s.keynote) {
+				s.sost = true;
+				break;
+			}
+		return s.sost;
+	}
+
+	// 鍵を押す予定を取り消す
+	void unpend(int i)
+	{
+		const slot_bits b = slot_bits::of(i);
+		for (pending_key &p : m_pend)
+			for (int w = 0; w < 2; w++)
+				p.mask.w[w] &= ~b.w[w];
 	}
 
 	// スロット 1 つを離す（note_off の中身。鍵を押す前に届いた離しは key_on から）
@@ -3411,11 +3461,12 @@ public:
 		const int part = s.part;
 		const int note = s.keynote;
 		{
-			if (m_cc[part].damper) {       // ダンパーを踏んでいる間は切らない
+			// ダンパーを踏んでいる間は切らない。**CC120 は踏んでいても切る**（6.241）
+			if (m_cc[part].damper && !s.hard) {
 				s.held = true;
 				return;
 			}
-			if (s.sost)                    // ソステヌートで待たせている音
+			if (sost_keeps(i))             // ソステヌートで待たせている音
 				return;
 			// 減衰は**いまのつまみで**出す。s.att は鳴らし始めたときの値なので、
 			// 途中で音量を絞られた音を離すと、絞る前の大きさで鳴り終わってしまう
@@ -3801,6 +3852,7 @@ private:
 				const slot_use &u = m_slot[i];
 				const bool ringing = u.rel && m_clock - u.rel_at <= REL_FOLLOW;
 				if (!u.on && !ringing) {
+					unpend(i);
 					m_slot[i] = fresh(part, note);
 					return i;
 				}
@@ -3816,12 +3868,15 @@ private:
 			}
 			// 離しの古いものを先に取る（まだ押されている音は最後まで残す）
 			if (oldest_rel >= 0) {
+				unpend(oldest_rel);
 				m_slot[oldest_rel] = fresh(part, note);
 				return oldest_rel;
 			}
 			// 避けた結果どこも空いていなければ、2 周目で避けずに探す
 			// （音が出ないより、稀にぶつかる方がまし）
 			if (oldest >= 0) {
+				// まだ鳴る前の要素なら、前の音の押鍵が残っている（最長 3.5 秒）
+				unpend(oldest);
 				m_slot[oldest] = fresh(part, note);
 				return oldest;
 			}

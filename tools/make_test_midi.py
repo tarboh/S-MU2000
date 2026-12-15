@@ -1150,6 +1150,32 @@ def case_retrig():
     return [track(seq(ev))], 9.0
 
 
+def case_relwait():
+    """**鍵は離したのに音が待たされている間に、同じ鍵をもう一度弾く**（6.241、
+    issue #278）。native の口は、次の離しでも前の押しを選び続けて、
+    あとから押した音が鳴りっぱなしになっていた。
+
+    * FeedbkG2（2 つ目の要素が 0.64 秒遅れる）を短く 4 回 → 2 つ目は鳴らずに止まる
+    * 同じ音色を長く 1 回 → 2 つ目が 0.64 秒後に鳴る（前は 1.28 秒後）
+    * ダンパー: 踏んでいる間に弾き直し、押したままペダルを上げる → 音は残る
+    * ソステヌート: 残した鍵を弾き直して離す → ペダルを上げれば両方止まる"""
+    ev = head()
+    ev += [(1.0, bytes([0xb0, 0x00, 0])), (1.0, bytes([0xb0, 0x20, 41])),
+           (1.0, bytes([0xc0, 30]))]                  # FeedbkG2
+    for i in range(4):
+        ev += note(0, 60, 100, 1.2 + i * 0.15, 0.1)
+    ev += note(0, 55, 100, 3.2, 1.6)
+    ev += [(5.4, bytes([0xb0, 0x20, 0])), (5.4, bytes([0xc0, 48]))]   # Strings1
+    ev += [(5.6, DAMPER_ON)]
+    ev += note(0, 60, 100, 5.7, 0.2)
+    ev += note(0, 60, 100, 6.2, 1.8)                  # ペダルの後まで押している
+    ev += [(6.7, DAMPER_OFF)]
+    ev += [(8.8, bytes([0x90, 64, 100])), (9.1, SOST_ON), (9.2, bytes([0x80, 64, 0x40]))]
+    ev += note(0, 64, 100, 9.5, 0.3)
+    ev += [(10.3, SOST_OFF)]
+    return [track(seq(ev))], 12.5
+
+
 def case_pedretrig():
     """**ダンパーを踏んだまま同じ鍵を繰り返す**。6.138 で「離しは 1 回ぶん
     だけ」にしたので、ダンパー（押さえたまま待たせる）とソステヌートとの
@@ -1866,6 +1892,7 @@ CASES = {
     "drumnrpn": case_drumnrpn,
     "retrig":  case_retrig,
     "pedretrig": case_pedretrig,
+    "relwait": case_relwait,
     "edges":   case_edges,
     "fxchange": case_fxchange,
     "dialloop": case_dialloop,
