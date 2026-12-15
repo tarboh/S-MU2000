@@ -3731,11 +3731,12 @@ void overview::row(int part, xg::model &m, const xg_snapshot &ram, bridge &br, f
 		dl->AddText(ImVec2(pos.x + fs * 0.3f, pos.y + fs * 0.1f), silenced ? col(ImGuiCol_TextDisabled) : col(ImGuiCol_Text), name.c_str());
 		// 音色の名前と楽器の絵。利用者の ROM から読めれば MU2000 の本当の名前、
 		// 読めなければ GM の名前（xg/voices.h）
-		std::string vt = voice ? voice_text(msb, lsb, prog) : "--";
+		const bool kit = voice && shown_kit(part, m, msb, &ram);   // GS の 127・126 は音色（issue #231）
+		std::string vt = voice ? voice_text(msb, lsb, prog, kit) : "--";
 		const xg::voice_rom *vr = voices();
 		const u8 *blk = ram.parts[part];
 		if (voice && vr) {
-			const std::string real = vr->name(blk, msb, prog);
+			const std::string real = vr->name(blk, msb, prog, kit);
 			if (!real.empty()) {
 				char buf[40];
 				std::snprintf(buf, sizeof(buf), "%3d  %s", prog + 1, real.c_str());
@@ -3754,7 +3755,7 @@ void overview::row(int part, xg::model &m, const xg_snapshot &ram, bridge &br, f
 			static const ImU32 LCD_BACK  = IM_COL32(150, 205, 45, 255);
 			static const ImU32 LCD_GHOST = IM_COL32(140, 194, 44, 255);
 			static const ImU32 LCD_DOT   = IM_COL32(18, 22, 14, 255);
-			const bool has = voice && vr->icon(blk, msb, prog, rows);
+			const bool has = voice && vr->icon(blk, msb, prog, rows, kit);
 			const float top = pos.y + (h - dot * 16) * 0.5f;
 			const float frame = std::max(1.0f, dot);
 			dl->AddRectFilled(ImVec2(icon_x - frame, top - frame),

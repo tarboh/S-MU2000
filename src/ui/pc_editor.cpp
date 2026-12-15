@@ -236,8 +236,10 @@ void pc_editor::part_list(xg::model &m, bridge &br)
 		ImGui::TextUnformatted(m.get(P("part.rcv_channel"), i, v) ? channel_name(v).c_str() : "--");
 		ImGui::TableNextColumn();
 		int msb = 0, lsb = 0, prog = 0;
-		if (m.get(P("part.bank_msb"), i, msb) && m.get(P("part.bank_lsb"), i, lsb) && m.get(P("part.program"), i, prog))
-			ImGui::TextUnformatted(voice_text(shown_bank_msb(i, m, msb), lsb, prog).c_str());
+		if (m.get(P("part.bank_msb"), i, msb) && m.get(P("part.bank_lsb"), i, lsb) && m.get(P("part.program"), i, prog)) {
+			msb = shown_bank_msb(i, m, msb);
+			ImGui::TextUnformatted(voice_text(msb, lsb, prog, shown_kit(i, m, msb, m_ram)).c_str());
+		}
 		else
 			ImGui::TextUnformatted("--");
 		ImGui::TableNextColumn();

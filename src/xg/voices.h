@@ -44,6 +44,10 @@ public:
 	}
 
 	bool ok() const { return m_ok; }
+	// **バンク MSB 126・127 がキットを選ぶか**（issue #231）。XG モード（引き方 1）だけ。GS（TG300B）の
+	// モード（引き方 0）では、127 は MT-32、126 は CM-64 の音色の組で（firmware の lookup がそう引く）、
+	// キットはパートの MODE（ドラム）で決まる
+	static bool kit_bank(int mode, int msb) { return mode == 1 && (msb == 126 || msb == 127); }
 	// ROM の中身（音色の要素の記録を読むとき。xg/native_voice.h の element）
 	const u8 *data() const { return m_ok ? m_rom->data() : nullptr; }
 	// **キットの番号**（パートの塊の +0x110 に入る値。drum_record に渡す）。firmware でキットを 1 つずつ選んで
@@ -101,12 +105,13 @@ public:
 	// パートの塊（ワーク RAM の写し）から、選んでいる音色の記録の番地。無ければ 0
 	u32 voice_record(const u8 *part_ram) const { return m_ok ? record(part_ram) : 0; }
 
-	// 名前。part_ram はパートの塊（+0xF8 まで含む）。分からなければ空
-	std::string name(const u8 *part_ram, int msb, int prog) const
+	// 名前。part_ram はパートの塊（+0xF8 まで含む）。分からなければ空。
+	// kit はそのパートがキットを鳴らしているか（呼ぶ側が決める。kit_bank とパートの MODE）
+	std::string name(const u8 *part_ram, int msb, int prog, bool kit) const
 	{
 		if (!m_ok)
 			return {};
-		if (msb == 127 || msb == 126) {
+		if (kit && (msb == 127 || msb == 126)) {
 			const u32 map = msb == 127 ? KIT_MAP : SFX_MAP;
 			const u32 names = msb == 127 ? KIT_NAMES : SFX_NAMES;
 			const u8 idx = (*m_rom)[map + (prog & 0x7f)];
@@ -274,11 +279,11 @@ public:
 	// **演奏画面に出る 8 文字**（6.190）。記録の名前（10 文字）の
 	// 頭 8 をそのまま。ドラム（MSB 126・127）はキットの名前 8 文字。
 	// 引けなければ空（呼ぶ側が firmware に任せる）
-	std::string screen_name(u32 rec, int msb, int prog) const
+	std::string screen_name(u32 rec, int msb, int prog, bool kit) const
 	{
 		if (!m_ok)
 			return {};
-		if (msb == 127 || msb == 126) {
+		if (kit && (msb == 127 || msb == 126)) {
 			const u32 map = msb == 127 ? KIT_MAP : SFX_MAP;
 			const u32 names = msb == 127 ? KIT_NAMES : SFX_NAMES;
 			const u8 idx = (*m_rom)[map + u32(prog & 0x7f)];
@@ -293,11 +298,11 @@ public:
 	// **楽器の絵**を記録から直に引く（6.190）。
 	// `icon` はパートの塊から記録を読み直すが、native の口では
 	// その塊を firmware が書くまで遅れるので、こちらの記録を使う
-	bool icon_of(u32 rec, int msb, int prog, u16 rows[16]) const
+	bool icon_of(u32 rec, int msb, int prog, u16 rows[16], bool kit) const
 	{
 		if (!m_ok)
 			return false;
-		if (msb == 127 || msb == 126) {
+		if (kit && (msb == 127 || msb == 126)) {
 			if (word(DRUM_ICON) != 0x000e)
 				return false;
 			for (int y = 0; y < 16; y++)
@@ -337,11 +342,11 @@ public:
 		return true;
 	}
 
-	bool icon(const u8 *part_ram, int msb, int prog, u16 rows[16]) const
+	bool icon(const u8 *part_ram, int msb, int prog, u16 rows[16], bool kit) const
 	{
 		if (!m_ok)
 			return false;
-		if (msb == 127 || msb == 126) {
+		if (kit && (msb == 127 || msb == 126)) {
 			// ドラムキットはどのキットも同じ絵。LCD は右端の 1 列を出さないので、そこは消す
 			if (word(DRUM_ICON) != 0x000e)
 				return false;                              // 版が違う

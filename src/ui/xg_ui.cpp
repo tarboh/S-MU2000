@@ -457,7 +457,7 @@ bool kit_of(xg::model &m, int part, int &msb, int &prog)
 	if (!m.get(P("part.bank_msb"), part, msb) || !m.get(P("part.bank_lsb"), part, lsb) || !m.get(P("part.program"), part, prog))
 		return false;
 	msb = shown_bank_msb(part, m, msb);      // GS のドラム（issue #52）
-	return msb == 126 || msb == 127;
+	return shown_kit(part, m, msb);
 }
 }
 
@@ -995,10 +995,10 @@ const char *gm_group_name(int group)
 	return GM_GROUPS[group & 15];
 }
 
-std::string voice_text(int msb, int lsb, int prog)
+std::string voice_text(int msb, int lsb, int prog, bool kit)
 {
 	char buf[80];
-	if (msb == 127)
+	if (kit && msb == 127)
 		std::snprintf(buf, sizeof(buf), "%3d  Drum Kit", prog + 1);
 	else if (msb == 0 && lsb == 0)
 		std::snprintf(buf, sizeof(buf), "%3d  %s", prog + 1, gm_name(prog));
@@ -1168,7 +1168,9 @@ const std::vector<bank_choice> &bank_choices(const xg::voice_rom &vr, int mode, 
 		return cache[prog];
 	done[prog] = true;
 	std::vector<u32> seen;
-	for (int msb = 0; msb < 126; msb++) {
+	// XG ではバンク 126・127 はキット。GS では MT-32・CM-64 の音色なので候補に入れる（issue #231）
+	const int msb_end = mode == 1 ? 126 : 128;
+	for (int msb = 0; msb < msb_end; msb++) {
 		for (int lsb = 0; lsb < 128; lsb++) {
 			const u32 rec = vr.lookup(mode, set, msb, lsb, prog);
 			if (!rec)
@@ -1231,7 +1233,7 @@ void program_menu(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 	const int mode = ram ? ram->voice_mode : 1;
 	const int set  = ram ? ram->voice_set : 1;
 	const xg::voice_rom *vr = voices();
-	const bool drum = msb == 126 || msb == 127;
+	const bool drum = shown_kit(part, m, msb, ram);
 
 	ImGui::TextDisabled(UI_TEXT(xgui_part_fmt, "Part %s"), part_name(part).c_str());
 	ImGui::Separator();
@@ -1298,7 +1300,7 @@ void program_menu(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 				break;                                // 名前が読めないときは 1 番だけ
 			char label[48];
 			std::snprintf(label, sizeof(label), "%3d  %s", i + 1, vr ? kit.c_str() : "Kit");
-			if (ImGui::MenuItem(label, nullptr, known && msb == kit_msb && i == prog))
+			if (ImGui::MenuItem(label, nullptr, known && drum && msb == kit_msb && i == prog))
 				select_voice(part, kit_msb, 0, i, m, br);
 		}
 		ImGui::EndMenu();
@@ -1330,6 +1332,18 @@ int shown_bank_msb(int part, xg::model &m, int msb)
 	return msb;
 }
 
+bool shown_kit(int part, xg::model &m, int msb, const xg_snapshot *ram)
+{
+	if (msb != 126 && msb != 127)
+		return false;
+	int mode = 0;
+	if (m.get(P("part.mode"), part, mode) && mode != 0)
+		return true;
+	if (!ram)
+		ram = current_ram();
+	return !ram || xg::voice_rom::kit_bank(ram->voice_mode, msb);
+}
+
 
 void bend_now_line(int part, xg::model &m, const xg_snapshot *ram)
 {
@@ -1358,7 +1372,8 @@ void program_pane(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 	const int mode = ram ? ram->voice_mode : 1;
 	const int set  = ram ? ram->voice_set : 1;
 	const xg::voice_rom *vr = voices();
-	const int now_group = !known ? 0 : msb == 127 ? GROUP_DRUM : msb == 126 ? GROUP_SFX : prog / 8;
+	const bool kit_now = known && shown_kit(part, m, msb, ram);
+	const int now_group = !known ? 0 : kit_now ? (msb == 127 ? GROUP_DRUM : GROUP_SFX) : prog / 8;
 
 	audition_tick(br);
 
@@ -1406,7 +1421,7 @@ void program_pane(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 	// 音色は 8 つなら 8 行ぶんの高さ、キットのように多いときは半分まで。残りはバンク違いに回す
 	const bool kits = group >= GROUP_DRUM;
 	const int kit_msb = group == GROUP_DRUM ? 127 : 126;
-	const std::vector<bank_choice> *banks = (known && msb < 126 && vr) ? &bank_choices(*vr, mode, set, prog) : nullptr;
+	const std::vector<bank_choice> *banks = (known && !kit_now && vr) ? &bank_choices(*vr, mode, set, prog) : nullptr;
 	const float right_h = ImGui::GetContentRegionAvail().y;
 	const float rows_h = ImGui::GetTextLineHeightWithSpacing() * 8 + st.WindowPadding.y * 2;
 	const float voices_h = kits ? (right_h - st.ItemSpacing.y) * 0.5f : std::min(rows_h, (right_h - st.ItemSpacing.y) * 0.5f);
@@ -1422,7 +1437,7 @@ void program_pane(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 					break;
 				char label[48];
 				std::snprintf(label, sizeof(label), "%3d %s", i + 1, vr ? kit.c_str() : "Kit");
-				if (ImGui::Selectable(label, known && msb == kit_msb && i == prog))
+				if (ImGui::Selectable(label, kit_now && msb == kit_msb && i == prog))
 					select_and_audition(part, kit_msb, 0, i, m, br);
 			}
 		} else {
@@ -1435,7 +1450,7 @@ void program_pane(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 				}
 				char label[64];
 				std::snprintf(label, sizeof(label), "%3d %s", i + 1, base.c_str());
-				const bool current = known && msb < 126 && i == prog;
+				const bool current = known && !kit_now && i == prog;
 				if (ImGui::Selectable(label, current))
 					select_and_audition(part, 0, 0, i, m, br);
 			}
@@ -1453,7 +1468,7 @@ void program_pane(int part, xg::model &m, const xg_snapshot *ram, bridge &br)
 				if (ImGui::Selectable(item, known && c.msb == msb && c.lsb == lsb))
 					select_and_audition(part, c.msb, c.lsb, prog, m, br);
 			}
-		} else if (known && msb >= 126) {
+		} else if (kit_now) {
 			ImGui::TextDisabled("%s", UI_TEXT(xgui_no_bank_kit, "Kits have no bank variations."));
 		} else if (!vr) {
 			ImGui::TextDisabled("%s", UI_TEXT(xgui_no_bank_norom, "Cannot read voices from the ROM, so no bank variations."));
@@ -1473,7 +1488,7 @@ void drum_pane(int part, xg::model &m, bridge &br)
 	const bool known = m.get(P("part.bank_msb"), part, msb) && m.get(P("part.bank_lsb"), part, lsb) &&
 	                   m.get(P("part.program"), part, prog);
 	msb = shown_bank_msb(part, m, msb);          // GS のドラム（issue #52）
-	const bool kit = known && (msb == 127 || msb == 126);
+	const bool kit = known && shown_kit(part, m, msb);
 	const xg::voice_rom *vr = voices();
 	const int key = shape_drum_key();
 

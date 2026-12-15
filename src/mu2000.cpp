@@ -2428,11 +2428,12 @@ void mu2000::draw_voice_fields()
 	const part_prog &p = m_prog_sel[part];
 	const int mode = m_ram.size() > xg::ram::VOICE_MODE ? m_ram[xg::ram::VOICE_MODE] : 1;
 	const int set  = m_ram.size() > xg::ram::VOICE_SET  ? m_ram[xg::ram::VOICE_SET]  : 1;
-	const bool drum = (p.msb == 127 || p.msb == 126);
+	// GS モードのバンク 127・126 は MT-32・CM-64 の音色（issue #231）
+	const bool drum = xg::voice_rom::kit_bank(mode, p.msb);
 	const u32 rec = drum ? 0 : vr.lookup(mode, set, p.msb, p.lsb, p.prog);
-	const std::string nm = vr.screen_name(rec, p.msb, p.prog);
+	const std::string nm = vr.screen_name(rec, p.msb, p.prog, drum);
 	u16 ico[16];
-	if (nm.size() != 8 || !vr.icon_of(rec, p.msb, p.prog, ico)) {
+	if (nm.size() != 8 || !vr.icon_of(rec, p.msb, p.prog, ico, drum)) {
 		release_voice_fields();
 		return;
 	}
@@ -2563,15 +2564,16 @@ void mu2000::native_select_voice(int part)
 	if (part < 0 || part >= 64 || !m_prog)
 		return;
 	const part_prog &p = m_prog_sel[part];
-	// バンク 127/126 だけでなく、**パートの種類**（08 pp 07）でもドラムになる
-	const bool drum = (p.msb == 127 || p.msb == 126) || part_is_drum(part);
+	const int mode = m_ram.size() > xg::ram::VOICE_MODE ? m_ram[xg::ram::VOICE_MODE] : 1;
+	const int set  = m_ram.size() > xg::ram::VOICE_SET  ? m_ram[xg::ram::VOICE_SET]  : 1;
+	// バンク 127/126（XG モードのとき。GS では MT-32・CM-64 の音色。issue #231）だけでなく、
+	// **パートの種類**（08 pp 07）でもドラムになる
+	const bool drum = xg::voice_rom::kit_bank(mode, p.msb) || part_is_drum(part);
 	if (drum) {
 		m_ndrv.set_record(part, 0, 1);
 		return;
 	}
 	const xg::voice_rom vr(m_prog);
-	const int mode = m_ram.size() > xg::ram::VOICE_MODE ? m_ram[xg::ram::VOICE_MODE] : 1;
-	const int set  = m_ram.size() > xg::ram::VOICE_SET  ? m_ram[xg::ram::VOICE_SET]  : 1;
 	const u32 rec = vr.lookup(mode, set, p.msb, p.lsb, p.prog);
 	m_ndrv.set_record(part, rec, rec ? 0 : -1);
 }
