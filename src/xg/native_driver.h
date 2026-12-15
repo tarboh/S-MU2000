@@ -165,6 +165,7 @@ public:
 		// 動いたらこの 2 つから作り直す（doc/native-engine.md の 6.101）
 		int lvl0 = 0, arest = 0;
 		const u8 *elem = nullptr;
+		const u8 *drec = nullptr;
 		const u8 *wave = nullptr;       // ベンドで音程を作り直すのに要る
 		const nv::voice_cal *cal = nullptr;
 		u16 lfo = 0;                    // いま鳴らしている 0x0a（モジュレーションを足す前）
@@ -1680,6 +1681,27 @@ private:
 		return m_slot_peek(ch);
 	}
 
+	void apply_drum_filter(int slot, slot_use &s, int part)
+	{
+		if (!s.drec || !m_rom || s.alt_kill || s.single_cut)
+			return;
+		const int pbri = m_cc[part].bri >= 0 ? m_cc[part].bri : part_bri(part);
+		const int pres = m_cc[part].res >= 0 ? m_cc[part].res : part_res(part);
+		const int dcut = drum_live(part, s.keynote, 0x0b);
+		const int dreso = std::clamp(drum_live(part, s.keynote, 0x0c) + pres - 64, 0, 127);
+		const int r_lvl = nv::drum_rec_idx(s.drec, 12, dreso) >> 2;
+		int c0 = int(nv::rd16(m_rom, nv::CUTOFF_TAB + u32(nv::drum_cut_idx(s.drec, dcut)) * 2) & 0x7ff);
+		c0 = std::clamp(c0 + nv::bright_shift(pbri), 0, 0x7ff);
+		if (r_lvl < 4 && c0 > nv::CUTOFF_MAX)
+			c0 = nv::CUTOFF_MAX;
+		const u16 new_cut = u16(0x1000 | u16(c0));
+		if (s.cut != new_cut) {
+			s.cut = new_cut;
+			m_poke(u32(slot) * 64 + 0x00, new_cut);
+		}
+		m_poke(u32(slot) * 64 + 0x04, u16(u16(r_lvl) << 11));
+	}
+
 	// いま鳴っているスロットに、つまみの動きを反映する
 	void apply_cc(int part)
 	{
@@ -1696,8 +1718,12 @@ private:
 			if (!s.on) {
 				// **ドラムには離しの段が無い**（要素を持たない）ので、
 				// 追わずにそのまま鳴らしきらせる（6.139）
-				if (!s.elem || !rel_follow(s))
+				if (!rel_follow(s))
 					continue;
+				if (!s.elem) {
+					apply_drum_filter(i, s, part);
+					continue;
+				}
 				m_poke(u32(i) * 64 + 9, release_of(s, part, s.keynote));
 				continue;
 			}
@@ -1727,6 +1753,10 @@ private:
 			// **包絡線の刻みと同じ `cut_with_cc` で書く**（issue #3）。`cutoff_reg` を直に
 			// 呼んでいて、式の道（cut_exact）と CC71・割り当ての足し分が抜け、つまみが
 			// 動くたびに切る高さが一瞬だけ別の値（PHAZE1 で 16e3 → 13ff）に飛んでプチ音になった
+			if (s.drec && m_rom) {
+				apply_drum_filter(i, s, part);
+				continue;
+			}
 			if (s.cut)
 				m_poke(u32(i) * 64 + 0x00, cut_with_cc(s, s.cut));
 			if (s.cal->has(0x04))
@@ -2107,7 +2137,9 @@ private:
 		int n = 0;
 		for (int i = 0; i < SLOTS; i++) {
 			const slot_use &s = m_slot[i];
-			if (s.part != part || s.keynote == except)
+			if (s.part != part)
+				continue;
+			if (s.keynote == except && (m_clock - s.tstart) > 661)
 				continue;
 			// 離してから長い音は追わない（実機も書かない。6.199）
 			if (!rel_follow(s))
@@ -3612,6 +3644,7 @@ public:
 			if ((nv::drum_exact() || synth) && m_ram)
 				drec = nv::drum_record(m_rom,
 				                       int(m_ram[ram::part_base(part) + nv::PART_KIT]), note);
+			su.drec = drec;
 			nv::slot_regs dr;
 			if (drec) {
 				// **高さも写しではなくドラムセットアップから**（3n rr 00/01）。
@@ -3623,7 +3656,7 @@ public:
 				// 打つ時点では RAM がまだ古いことがあるので、MIDI の控えを先に見る
 				const int pbri = m_cc[part].bri >= 0 ? m_cc[part].bri : part_bri(part);
 				const int pres = m_cc[part].res >= 0 ? m_cc[part].res : part_res(part);
-				const int dcut = std::clamp(drum_live(part, note, 0x0b) + pbri - 64, 0, 127);
+				const int dcut = drum_live(part, note, 0x0b);
 				const int dreso = std::clamp(drum_live(part, note, 0x0c) + pres - 64, 0, 127);
 				dr = nv::drum_note(m_rom, drec, att, nv::defaults(),
 				                   co < 0 ? 64 : co, fi < 0 ? 64 : fi,
@@ -3633,6 +3666,14 @@ public:
 				                   drum_live(part, note, 0x0e),
 				                   drum_live(part, note, 0x0f),
 				                   drum_shift_cents(part));
+				{
+					const int r_lvl = nv::drum_rec_idx(drec, 12, dreso) >> 2;
+					int c0 = int(dr.v[0x00] & 0x7ff) + nv::bright_shift(pbri);
+					c0 = std::clamp(c0, 0, 0x7ff);
+					if (r_lvl < 4 && c0 > nv::CUTOFF_MAX)
+						c0 = nv::CUTOFF_MAX;
+					dr.set(0x00, u16(0x1000 | u16(c0)));
+				}
 				// **`0x10` のビット 14 は、直前に鳴らした旋律の音の
 				// 印を拾う**（6.179）。実機は旋律の段で `0x43E96E` に
 				// byte10 の印を置くが、ドラムの段はそこを書き直さず
@@ -3679,6 +3720,8 @@ public:
 				m_poke(u32(slot) * 64 + u32(i), val);
 			}
 
+			if (drec && (dr.write & 1))
+				su.cut = dr.v[0x00];
 			// **フィルタの第 2 段（ハイパス）は打つたびに式で書く**。実機は打つたびに
 			// 記録の byte20 × 16 にパートの HPF（0A pp 20）を足して書く（旋律と同じ式）。
 			// 写し取りにはこのレジスタが入らないので、書かないと前にそのスロットで
@@ -3713,6 +3756,27 @@ public:
 		// +1 だと同じサンプルの tick で発火してしまう）
 		if (cutn && at0 <= s64(m_clock) + 1)
 			at0 = s64(m_clock) + 2;
+		// Если в очереди m_pend уже ждёт запуска дубликат этой же ноты на этом канале — отменяем старый, чтобы не было фленджера
+		for (size_t pi = 0; pi < m_pend.size(); ) {
+			u64 m0 = m_pend[pi].mask.w[0], m1 = m_pend[pi].mask.w[1];
+			for (int si = 0; si < SLOTS; si++) {
+				if (!m_pend[pi].mask.test(si))
+					continue;
+				slot_use &old_s = m_slot[si];
+				if (old_s.part == part && old_s.keynote == note && !old_s.keyed) {
+					old_s.on = false;
+					old_s.rel = false;
+					if (si < 64) m0 &= ~(u64(1) << si);
+					else m1 &= ~(u64(1) << (si - 64));
+				}
+			}
+			m_pend[pi].mask.w[0] = m0;
+			m_pend[pi].mask.w[1] = m1;
+			if (!m_pend[pi].mask)
+				m_pend.erase(m_pend.begin() + ptrdiff_t(pi));
+			else
+				pi++;
+		}
 		const u64 at = at0 < 0 ? 0 : u64(at0);
 		if (at > m_clock)
 			m_pend.push_back({ keymask, at });
