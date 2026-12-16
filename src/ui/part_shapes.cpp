@@ -1467,14 +1467,15 @@ void part_shapes::draw(xg::model &m, const xg_snapshot &ram, bridge &br)
 		raw_msb = msb;
 		sb_playing = single_board_pane::playing(sb_slot, msb, lsb);
 		msb = shown_bank_msb(part, m, msb);      // GS のドラム（issue #52）
-		voice = voice_text(msb, lsb, prog);
+		const bool kit = shown_kit(part, m, msb, &ram);   // GS の 127・126 は音色（issue #231）
+		voice = voice_text(msb, lsb, prog, kit);
 		if (sb_playing) {
 			char buf[80];
 			std::snprintf(buf, sizeof(buf), "%3d  %s   [PLG-%d %s]", prog + 1, single_board_pane::program_name(sb_kind, prog, sb_slot).c_str(),
 			              sb_slot + 1, single_board_pane::board_name(sb_kind).c_str());
 			voice = buf;
 		} else if (const xg::voice_rom *vr = voices()) {
-			const std::string real = vr->name(ram.parts[part], msb, prog);
+			const std::string real = vr->name(ram.parts[part], msb, prog, kit);
 			if (!real.empty()) {
 				char buf[48];
 				std::snprintf(buf, sizeof(buf), "%3d  %s", prog + 1, real.c_str());

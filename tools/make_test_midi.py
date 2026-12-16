@@ -1176,6 +1176,25 @@ def case_relwait():
     return [track(seq(ev))], 12.5
 
 
+def case_gsbank():
+    """**GS モードのバンク 127・126 は MT-32・CM-64 の音色**（issue #231）。XG では
+    キットのバンクだが、GS（TG300B）モードでは firmware は音色の組として引き、キットは
+    パートの MODE（ch10）で決まる。native の口はバンクだけでドラムにしていた。
+
+    * GS リセットのあと、ch1 = 127/0（a.piano1）、ch2 = 126/5、ch3 = 127/48（strsect1）
+    * GS のドラム（ch10）は入れない。native の口の GS のキットは、これとは別にまだ合っていない"""
+    ev = head()
+    ev.append((0.6, sysex([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7])))  # GS
+    ev += [(2.0, bytes([0xb0, 0x00, 127])), (2.0, bytes([0xb0, 0x20, 0])), (2.0, bytes([0xc0, 0])),
+           (2.0, bytes([0xb1, 0x00, 126])), (2.0, bytes([0xb1, 0x20, 0])), (2.0, bytes([0xc1, 5])),
+           (2.0, bytes([0xb2, 0x00, 127])), (2.0, bytes([0xb2, 0x20, 0])), (2.0, bytes([0xc2, 48]))]
+    ev += note(0, 60, 100, 2.5, 0.8)
+    ev += note(1, 64, 100, 3.6, 0.8)
+    ev += note(2, 67, 100, 4.7, 1.0)
+    ev += note(0, 48, 90, 6.0, 0.6) + note(1, 55, 90, 6.0, 0.6) + note(2, 72, 90, 6.0, 0.6)
+    return [track(seq(ev))], 8.0
+
+
 def case_pedretrig():
     """**ダンパーを踏んだまま同じ鍵を繰り返す**。6.138 で「離しは 1 回ぶん
     だけ」にしたので、ダンパー（押さえたまま待たせる）とソステヌートとの
@@ -1893,6 +1912,7 @@ CASES = {
     "retrig":  case_retrig,
     "pedretrig": case_pedretrig,
     "relwait": case_relwait,
+    "gsbank": case_gsbank,
     "edges":   case_edges,
     "fxchange": case_fxchange,
     "dialloop": case_dialloop,

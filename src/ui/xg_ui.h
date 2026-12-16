@@ -43,7 +43,7 @@ std::string part_name(int part);        // A1-A16 ... D1-D16
 std::string channel_name(int value);    // 受信チャンネル。127 は OFF
 const char *gm_name(int program);       // General MIDI の楽器名（規格の名前）
 const char *gm_group_name(int group);   // その分類（0-15。8 番ずつ）の名前
-std::string voice_text(int msb, int lsb, int program);
+std::string voice_text(int msb, int lsb, int program, bool kit);
 
 // 音色の名前と絵を読む ROM。音源を読み込んだあとで 1 回渡す（無ければ GM の名前で出す）
 void set_voice_rom(std::shared_ptr<const std::vector<u8>> rom);
@@ -293,6 +293,10 @@ void bend_now_line(int part, xg::model &m, const xg_snapshot *ram);
 // 決まる。MSB だけ見ると GS のドラムチャンネルが旋律に見えるので（issue #52）、
 // ドラムの MODE なら 127 として扱う。XG の 126/127 はそのまま返す
 int shown_bank_msb(int part, xg::model &m, int msb);
+// そのパートがキットを鳴らしているか。msb は shown_bank_msb の値。XG モードではバンク 126・127、
+// GS モードではパートの MODE がドラムのときだけ（127・126 は MT-32・CM-64 の音色。issue #231）。
+// ram が無ければ current_ram() を見る。それも無ければ XG として扱う
+bool shown_kit(int part, xg::model &m, int msb, const xg_snapshot *ram = nullptr);
 // 試聴で鳴らしている音を止める（窓を閉じたとき）
 void audition_stop(bridge &br);
 // 音色を替えて試聴する（音色を選ぶ面から）。audition_tick は鳴らし始めと止めを進める（面を描くたびに呼ぶ）
