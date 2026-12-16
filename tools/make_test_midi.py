@@ -1227,6 +1227,56 @@ def case_gsdrum():
     return [track(seq(ev))], 11.0
 
 
+def case_drumcc():
+    """**ドラムのパートに明るさ（CC74）・共振（CC71）が効く**（6.243・#271）。
+    native は打の 0x00・0x04 をドラムの記録だけから組み、つまみを見ていなかった。
+
+    * XG: CC74・CC71 を上げ下げして鍵 36・38・42 を打つ。共振は上げると
+      「打の値と (値 - 64) / 2 の大きいほう」、下げると引き算
+    * 離したあと鳴り残るクラッシュの間に CC74 を下げていく（実機は書き直す）
+    * オープンハイハット（46）を 50ms あけて打ち直す。実機は前の打を止める
+    * GS: CC74 の線が XG と違う。ドラムセットアップで鍵 36 の切る高さを
+      記録より下げて（30 24 0B 30）、上げる側も見る"""
+    ev = head()
+    t = 2.0
+    ev.append((t, bytes([0xc9, 0])))
+    t += 0.3
+    for bri, res in ((64, 64), (20, 110), (100, 48), (40, 80)):
+        ev += [(t, bytes([0xb9, 74, bri])), (t, bytes([0xb9, 71, res]))]
+        t += 0.1
+        for k in (36, 38, 42):
+            ev += note(9, k, 100, t, 0.1)
+            t += 0.3
+    ev += [(t, bytes([0xb9, 74, 64])), (t, bytes([0xb9, 71, 64]))]
+    t += 0.1
+    # CC を変えたあとの最初の打は、firmware が 1 標本遅れて鳴らす（native は
+    # まだ合わせていない）。雑音に近いシンバルだと形が崩れて見えるので、先にキックを打つ
+    ev += note(9, 36, 100, t, 0.1)
+    t += 0.3
+    ev += note(9, 49, 100, t, 0.1)
+    for i in range(1, 9):
+        ev.append((t + i * 0.1, bytes([0xb9, 74, 64 - i * 7])))
+    t += 1.2
+    ev.append((t, bytes([0xb9, 74, 64])))
+    t += 0.1
+    for dt in (0.0, 0.05, 0.4):
+        ev += note(9, 46, 100, t + dt, 0.03)
+    t += 1.0
+    ev.append((t, sysex([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7])))  # GS
+    t += 0.6
+    ev.append((t, bytes([0xc9, 0])))
+    t += 0.1
+    ev.append((t, sysex([0x43, 0x10, 0x4c, 0x30, 36, 0x0b, 0x30, 0xf7])))
+    t += 0.2
+    for bri, res in ((30, 100), (90, 64), (10, 40)):
+        ev += [(t, bytes([0xb9, 74, bri])), (t, bytes([0xb9, 71, res]))]
+        t += 0.1
+        for k in (36, 38):
+            ev += note(9, k, 100, t, 0.1)
+            t += 0.3
+    return [track(seq(ev))], t + 1.5
+
+
 def case_pedretrig():
     """**ダンパーを踏んだまま同じ鍵を繰り返す**。6.138 で「離しは 1 回ぶん
     だけ」にしたので、ダンパー（押さえたまま待たせる）とソステヌートとの
@@ -1946,6 +1996,7 @@ CASES = {
     "relwait": case_relwait,
     "gsbank": case_gsbank,
     "gsdrum": case_gsdrum,
+    "drumcc": case_drumcc,
     "edges":   case_edges,
     "fxchange": case_fxchange,
     "dialloop": case_dialloop,

@@ -426,6 +426,16 @@ inline int pan_att(const u8 *rom, int x)
 // 実測（`nativeplay --ccfilter`）は **16 × (値 - 64)** でまっすぐ動き、1984 で頭打ち
 constexpr int CUTOFF_MAX = 1984;
 inline int bright_shift(int cc) { return 16 * (cc - 64); }
+// **GS モードのドラムの明るさは曲がった線**（6.243）。差 d = 値 - 64 が
+// ±18 までは 8 × d、その先は (|d| - 12) × 64 / 3（4 捨 5 入）。
+// firmware で鍵 36 を CC74 0-127 の 128 段すべて打って合わせた。
+// 18 と 19 の境は大きいほうを取るのではなく、切り替わる（45 は -149、46 は -144）
+inline int gs_bright_shift(int cc)
+{
+	const int d = cc - 64, a = d < 0 ? -d : d;
+	const int m = a <= 18 ? 8 * a : ((a - 12) * 64 + 1) / 3;
+	return d < 0 ? -m : m;
+}
 
 // 共振（CC71）→ レジスタ 0x04 の上 5bit。実測は **2 きざみで 1 段**
 // （64 まで 0、67 で 1、127 で 31）
@@ -2023,9 +2033,12 @@ inline u16 drum_pitch_reg(const u8 *rom, const u8 *rec, int cents)
 // **ドラムの NRPN は記録のバイトをずらすだけ**（6.180）。
 // rec[11] 切る高さ・[12] 共振・[13] 立ち上がり・[14][15] 減衰で、
 // どれも `記録 + 値 - 64` を 0-127 に収めてからいつもの道を通る
+// **v は負でもよい**（6.243）。GS の値は記録からのずれに直してから来るので、
+// 記録より下げると負になる。負を「64」と読んでいたので、GS で切る高さなどを
+// 記録より下げても効かなかった（鍵 36 の 0B を 0x30 にして firmware 0x2fb、native 0x7ff）
 inline int drum_rec_idx(const u8 *rec, int i, int v)
 {
-	const int x = int(rec[i] & 0x7f) + (v < 0 ? 64 : v) - 64;
+	const int x = int(rec[i] & 0x7f) + v - 64;
 	return x < 0 ? 0 : (x > 127 ? 127 : x);
 }
 
