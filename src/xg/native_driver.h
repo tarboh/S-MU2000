@@ -1576,13 +1576,27 @@ public:
 		case 0x64: p.rpn_last = true; return false;
 		case 0x06:
 			if (!p.rpn_last && p.nrpn_lsb >= 0) {
-				const int a = drum_nrpn_addr(p.nrpn_msb);
+				int a = drum_nrpn_addr(p.nrpn_msb);
+				int v = value;
+				// **GS では NRPN 14-17・19・1F を受けない**（GS に無い番号。firmware の
+				// ワーク RAM が動かなかった）。18（粗）は記録の値に値 − 64 を足して入る
+				// （Standard の鍵 49 で 60 → 76 を送ると 72）。1A・1C-1E は XG と同じ
+				if (gs_voices()) {
+					if (a == 0x0b || a == 0x0c || a == 0x0d || a == 0x0e || a == 0x01
+					    || a == 0x07)
+						a = -1;
+					else if (a == 0x00) {
+						const u8 *rec = drum_rec_of(part, p.nrpn_lsb);
+						v = (rec ? int(rec[23] & 0x7f) : 64) + value - 64;
+						v = v < 0 ? 0 : (v > 127 ? 127 : v);
+					}
+				}
 				if (a >= 0)
-					mark_drum_setup(drum_set_of(part), p.nrpn_lsb, a, value);
+					mark_drum_setup(drum_set_of(part), p.nrpn_lsb, a, v);
 				// **NRPN 17 は減衰 1 と減衰 2 を両方動かす**（firmware で確かめた。
 				// SysEx の 0E は減衰 1 だけ、0F は減衰 2 だけ）
 				if (a == 0x0e)
-					mark_drum_setup(drum_set_of(part), p.nrpn_lsb, 0x0f, value);
+					mark_drum_setup(drum_set_of(part), p.nrpn_lsb, 0x0f, v);
 			}
 			return false;
 		case 0x78:                             // CC120 オールサウンドオフ
@@ -2758,11 +2772,51 @@ public:
 		if (set < 0 || note < 0 || note > 127 || idx < 0)
 			return idx < 0 ? 64 : ram::drum_setup_default(idx);
 		if ((m_drum_touch[size_t(set)][size_t(note)] >> idx) & 1)
-			return int(m_drum_val[size_t(set)][size_t(note)][size_t(idx)]);
+			return gs_drum_offset(part, note, idx,
+			                      int(m_drum_val[size_t(set)][size_t(note)][size_t(idx)]));
 		if (!m_ram || note < ram::DRUM_SETUP_NOTE0
 		    || note >= ram::DRUM_SETUP_NOTE0 + int(ram::DRUM_SETUP_NOTES))
 			return ram::drum_setup_default(idx);
-		return int(m_ram[ram::drum_setup(set, note, idx)]);
+		return gs_drum_offset(part, note, idx, int(m_ram[ram::drum_setup(set, note, idx)]));
+	}
+
+	// ---- **GS のドラムセットアップは打の記録の値そのもの**（6.242）
+	// XG（GM も）のリセットでは、高さ（粗・細）・切る高さ・共振・立ち上がり・
+	// 減衰 1・減衰 2 がワーク RAM に 64（ずらさない）で入る。GS リセットのあとは
+	// firmware が**打の記録の値を写す**（粗 = 記録の +23、細 = +1、残りは +11-+15）。
+	// 細と EG は、64 からのずれではなく記録の値からのずれで効く（粗は下の gs_drum_offset）。
+	// native はこれを XG のずれと読んで二重に足していたので、GS のキットは
+	// 高さも EG も外れていた（Standard の鍵 36 で減衰 1 が 0x22 → 0x06 など）
+	bool gs_voices() const { return m_ram && m_ram[ram::VOICE_MODE] == 0; }
+
+	// 記録のどのバイトが元になるか（粗の +23 は NRPN 18 の土台）。ずらしの対象でなければ -1
+	static int gs_drum_base_byte(int idx)
+	{
+		switch (idx) {
+		case 0:  return 23;
+		case 1:  return 1;
+		case 11: case 12: case 13: case 14: case 15: return idx;
+		default: return -1;
+		}
+	}
+
+	// GS のときだけ、記録の値からのずれを XG の形（64 が 0）に直す
+	int gs_drum_offset(int part, int note, int idx, int v) const
+	{
+		if (!gs_voices())
+			return v;
+		const int at = gs_drum_base_byte(idx);
+		if (at < 0)
+			return v;
+		const u8 *rec = drum_rec_of(part, note);
+		if (!rec)
+			return v;
+		// **粗は記録からのずれではなく、そのまま半音**。GS は XG の半音のずらし
+		// （+28）の代わりに +27 を足す（PowerKit の鍵 36 は +27 が −2・+28 が 0 で、
+		// XG の形で組むと 6 半音高かった）。XG の式に通せる形にしておく
+		if (idx == 0)
+			return v + int(s8(rec[27])) - int(s8(rec[28]));
+		return v - int(rec[at] & 0x7f) + 64;
 	}
 
 	// **ドラムのセットアップを触った**（3n rr pp の SysEx と、
@@ -2867,7 +2921,8 @@ public:
 		const int set = mode >= 2 ? mode - 2 : 0;
 		if (set >= int(ram::DRUM_SETUP_SETS))
 			return -1;
-		return int(m_ram[ram::drum_setup(set, note, u32(param))]);
+		return gs_drum_offset(part, note, param,
+		                      int(m_ram[ram::drum_setup(set, note, u32(param))]));
 	}
 
 	// **その打が離しを受けるか**（3n rr 09）。既定は 0 ＝ 受けない

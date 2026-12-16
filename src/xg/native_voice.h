@@ -2046,7 +2046,8 @@ inline slot_regs drum_note(const u8 *rom, const u8 *rec, int att,
 	{
 		// **共振が浅いと切る高さは 0x7C0 で頭打ち**（旋律と同じ。6.167）
 		int c0 = int(rd16(rom, CUTOFF_TAB + u32(drum_cut_idx(rec, cut)) * 2) & 0x7ff);
-		if ((rec[12] >> 2) < 4 && c0 > CUTOFF_MAX)
+		// 見るのは**ずらしたあとの共振**（3n rr 0C で上げれば頭打ちは外れる。6.242）
+		if ((drum_rec_idx(rec, 12, reso) >> 2) < 4 && c0 > CUTOFF_MAX)
 			c0 = CUTOFF_MAX;
 		r.set(0x00, u16(0x1000 | u16(c0)));
 	}
