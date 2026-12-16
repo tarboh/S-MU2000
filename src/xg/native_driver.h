@@ -169,6 +169,9 @@ public:
 		// 動いたらこの 2 つから作り直す（doc/native-engine.md の 6.101）
 		int lvl0 = 0, arest = 0;
 		const u8 *elem = nullptr;
+		// **ドラムの記録**（式で組んだ打だけ）。明るさ・共振のつまみが動いたら、
+		// ここから 0x00・0x04 を組み直す（6.243）
+		const u8 *drec = nullptr;
 		const u8 *wave = nullptr;       // ベンドで音程を作り直すのに要る
 		const nv::voice_cal *cal = nullptr;
 		u16 lfo = 0;                    // いま鳴らしている 0x0a（モジュレーションを足す前）
@@ -1163,6 +1166,38 @@ public:
 	int res_knob(int part) const
 	{ return m_cc[part].res >= 0 ? m_cc[part].res
 	       : (m_ram ? int(m_ram[ram::part_base(part) + 0x19]) : 64); }
+	// パートの明るさつまみ（CC74 / 08 pp 18）。こちらが握っていればその値
+	int bri_knob(int part) const
+	{ return m_cc[part].bri >= 0 ? m_cc[part].bri
+	       : (m_ram ? int(m_ram[ram::part_base(part) + 0x18]) : 64); }
+	// **ドラムの打の切る高さ・共振にも、パートの明るさと共振が効く**（6.243）。
+	// firmware と鳴らし比べた式（Standard Kit）:
+	//
+	//   切る高さ = clamp(表[rec[11] ずらし] + 16 × (明るさ - 64), 0, 0x7ff)（GS は別の線）
+	//   共振     = 上げたとき max(打の共振, (共振 - 64) / 2)
+	//              下げたとき max(0, 打の共振 + (共振 - 64) / 2)
+	//
+	// 打の共振は rec[12] を 3n rr 0C でずらして >> 2 した 0-31。上げる側は
+	// 足し算ではない（鍵 36 の 4 は CC71 70 で 4、80 で 8、127 で 31。鍵 38 の 9 は
+	// 80 でも 9）。頭打ち 0x7C0 は、つまみを乗せたあとの共振が 4 未満のときだけ
+	void drum_filter(const u8 *rec, int part, int note, u16 &cut, u16 &reso) const
+	{
+		int lv = nv::drum_rec_idx(rec, 12, drum_live(part, note, 0x0c)) >> 2;
+		const int r = res_knob(part);
+		const int k = nv::reso_shift(r);
+		lv = r > 64 ? std::max(lv, k) : std::max(0, lv + k);
+		int c0 = int(nv::rd16(m_rom, nv::CUTOFF_TAB
+		                      + u32(nv::drum_cut_idx(rec, drum_live(part, note, 0x0b))) * 2) & 0x7ff);
+		// GS は線が違い、下は 1 で止まる（鍵 36 を 0x7d まで下げて CC74 0 で 1）
+		if (gs_voices())
+			c0 = std::clamp(c0 + nv::gs_bright_shift(bri_knob(part)), 1, 0x7ff);
+		else
+			c0 = std::clamp(c0 + nv::bright_shift(bri_knob(part)), 0, 0x7ff);
+		if (lv < 4 && c0 > nv::CUTOFF_MAX)
+			c0 = nv::CUTOFF_MAX;
+		cut = u16(0x1000 | u16(c0));
+		reso = u16(u16(lv) << 11);
+	}
 	// **そのパートの音量の目盛り**（0-128）。実機はパートの塊 +0x12F に持ち、
 	// 音量の目盛りに掛ける（`0x12A4AA`）。中身は
 	//
@@ -1698,6 +1733,14 @@ private:
 		return m_slot_peek(ch);
 	}
 
+	void drum_filter_poke(int i, const slot_use &s)
+	{
+		u16 cut, reso;
+		drum_filter(s.drec, s.part, s.keynote, cut, reso);
+		m_poke(u32(i) * 64 + 0x00, cut);
+		m_poke(u32(i) * 64 + 0x04, reso);
+	}
+
 	// いま鳴っているスロットに、つまみの動きを反映する
 	void apply_cc(int part)
 	{
@@ -1713,7 +1756,11 @@ private:
 			// 長い音だけが元の音量のまま鳴り続ける
 			if (!s.on) {
 				// **ドラムには離しの段が無い**（要素を持たない）ので、
-				// 追わずにそのまま鳴らしきらせる（6.139）
+				// 追わずにそのまま鳴らしきらせる（6.139）。ただし
+				// **明るさ・共振は離したあとの打にも効く**（6.243）。実機は
+				// 鳴り残っているシンバルの 0x00・0x04 も書き直す
+				if (!s.elem && s.drec && rel_follow(s))
+					drum_filter_poke(i, s);
 				if (!s.elem || !rel_follow(s))
 					continue;
 				m_poke(u32(i) * 64 + 9, release_of(s, part, s.keynote));
@@ -1745,6 +1792,10 @@ private:
 			// **包絡線の刻みと同じ `cut_with_cc` で書く**（issue #3）。`cutoff_reg` を直に
 			// 呼んでいて、式の道（cut_exact）と CC71・割り当ての足し分が抜け、つまみが
 			// 動くたびに切る高さが一瞬だけ別の値（PHAZE1 で 16e3 → 13ff）に飛んでプチ音になった
+			if (s.drec) {
+				drum_filter_poke(i, s);
+				continue;
+			}
 			if (s.cut)
 				m_poke(u32(i) * 64 + 0x00, cut_with_cc(s, s.cut));
 			if (s.cal->has(0x04))
@@ -2118,14 +2169,17 @@ private:
 	static constexpr u64 ALT_KILL_DELAY = 1010;
 
 	// 同じオルタネートグループで鳴っている打を止める（6.151）
-	int alt_cut(int part, int except, int grp)
+	int alt_cut(int part, int grp)
 	{
 		int wrote = 0;
 		int keys[SLOTS];
 		int n = 0;
 		for (int i = 0; i < SLOTS; i++) {
 			const slot_use &s = m_slot[i];
-			if (s.part != part || s.keynote == except)
+			// **同じ鍵の前の打も止める**（6.243）。実機はオープンハイハットを
+			// 打ち直すと、2ms 後でも前の打を切る。残すと 2 つが重なって
+			// フランジャーのように鳴っていた（#271）
+			if (s.part != part)
 				continue;
 			// 離してから長い音は追わない（実機も書かない。6.199）
 			if (!rel_follow(s))
@@ -3334,6 +3388,7 @@ public:
 				sr.set(0x32, pan_reg(*c, part, -1, su.base32));
 			su.lfo = sr.v[0x0a];
 			su.cut = sr.v[0x00];
+			su.drec = nullptr;
 			if (c) {
 				sr.set(0x0a, lfo_reg(su.lfo, *c, part, note));
 				// 式で出した値なら鍵の追従はもう入っている（6.123）。
@@ -3421,7 +3476,7 @@ public:
 			return;
 		const int grp = drum_alt_group(part, note);
 		if (grp)
-			wrote_regs(alt_cut(part, note, grp));
+			wrote_regs(alt_cut(part, grp));
 	}
 
 	// 鍵を離す。鳴っていなければ false
@@ -3658,7 +3713,7 @@ public:
 		// **同じオルタネートグループの打を止める**（6.151）。ハイハットの
 		// 開いた音は、閉じた音を打った瞬間に止まる。見ていないと刻みが濁る
 		const int grp = drum_alt_group(part, note);
-		const int cutn = grp ? alt_cut(part, note, grp) : 0;
+		const int cutn = grp ? alt_cut(part, grp) : 0;
 		wrote_regs(cutn);
 		// **波形が埋まっていない記録は、旋律の音色記録から組む**（SFX キットの打。
 		// 6.234）。+24/+25 の索引で 0x283B50 の表を引くと音色記録が出るので、
@@ -3718,6 +3773,8 @@ public:
 			if ((nv::drum_exact() || synth) && m_ram)
 				drec = nv::drum_record(m_rom,
 				                       int(m_ram[ram::part_base(part) + nv::PART_KIT]), note);
+			su.drec = drec;
+			su.cut = 0;                      // 前の旋律の音の値を持ち越さない
 			nv::slot_regs dr;
 			if (drec) {
 				// **高さも写しではなくドラムセットアップから**（3n rr 00/01）。
@@ -3735,6 +3792,13 @@ public:
 				                   drum_live(part, note, 0x0e),
 				                   drum_live(part, note, 0x0f),
 				                   drum_shift_cents(part));
+				// **パートの明るさ（CC74）・共振（CC71）を乗せる**（6.243）
+				{
+					u16 cut, reso;
+					drum_filter(drec, part, note, cut, reso);
+					dr.set(0x00, cut);
+					dr.set(0x04, reso);
+				}
 				// **`0x10` のビット 14 は、直前に鳴らした旋律の音の
 				// 印を拾う**（6.179）。実機は旋律の段で `0x43E96E` に
 				// byte10 の印を置くが、ドラムの段はそこを書き直さず
