@@ -87,6 +87,12 @@ EXE      := .exe
 # ビット一致させる。x86-64 では既に既定なので実質 no-op、arm64 には当てない。
 ifneq (,$(filter i386 i486 i586 i686,$(firstword $(subst -, ,$(shell $(CXX) -dumpmachine 2>/dev/null)))))
 CXXFLAGS += -mfpmath=sse -msse2
+# **8 バイトより大きく揃える型は、揃えて取る new を通す**（#287）。i686 の GCC は
+# 「ふつうの new でも 16 バイトに揃う」（__STDCPP_DEFAULT_NEW_ALIGNMENT__ = 16）として
+# 揃えの要る型にもふつうの new を使うが、msvcrt の malloc は 8 バイトにしか揃えない。
+# mu2000 はハーモニックボードの alignas(16) の配列を持つので、作った場所によっては
+# 揃っている前提の movaps で落ちていた（32 ビットの VST2 で多かった）
+CXXFLAGS += -faligned-new=8
 # libmsvcrt の i386 用 __beginthreadex は SEH handler を .sxdata 経由で引く
 # だけなので、ld が libmingw32 の crt_handler.o を取り出さない（x64 は SEH
 # を使わないので起きない）。--undefined で引き込ませる

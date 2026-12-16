@@ -52,6 +52,13 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 # ---- Emulator core (same sources as SRCS in the Makefile) -------------------
+# 32-bit MinGW: GCC assumes plain new is 16-byte aligned, but msvcrt's malloc
+# gives 8. Route over-aligned types (mu2000 holds alignas(16) arrays) through
+# aligned new, as the Makefile does (#287). MSVC already does this on x86.
+if(MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  add_compile_options(-faligned-new=8)
+endif()
+
 add_library(smu2000_core STATIC
   src/compat/compat.cpp
   src/sampling.cpp
