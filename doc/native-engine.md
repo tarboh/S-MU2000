@@ -926,6 +926,8 @@ dense で伸びが小さいのは、60 音を持ったままなので firmware �
 * `render <rom> <midi> <wav> --native-engine`
 * `gui.exe <rom> --native-engine` / `live.exe <rom> --native-engine`
 * VST3・CLAP: `%LOCALAPPDATA%\S-MU2000\plugin.ini` に `native_engine=1`
+* In the plugins (VST3, CLAP and VST2) this can also be switched by right-clicking the panel and choosing "Play without the firmware".
+  The choice is saved in the DAW project (the `native_engine=` line); the `plugin.ini` value is the starting value for new instances.
 
 ### 6.21 SH-2 を回している理由の内訳
 
