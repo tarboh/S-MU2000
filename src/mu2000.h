@@ -153,17 +153,17 @@ public:
 	// ポート A の 10 チャンネルに来たバンク 0〜63 は 127 に読み替える。
 	// 既定は切ってあり、S_MU2000_CH10_DRUMS=1 で入る（実機の鳴り方を変えないため）。
 	//
-	// 読み替えるのは 3 通りのときだけ:
+	// 読み替えるのは、曲がまだモードを宣言していない間だけ:
 	//   1. ファイルがリセットをまったく送らない（GM のつもりでバンク 0 を書いたもの）
-	//   2. XG System On の後（XG もバンクでモードが決まり、0〜63 は普通の音色）
-	//   3. GM2 System On の後（GM2 もバンクで決まり、0〜119 は普通の音色）
-	// GM1 System On と GS Reset では解除する: どちらも 10 チャンネルを自分でリズムに
-	// するので（GM1 は 10 チャンネルのバンクを無視、GS はリズムパートが 10 番でバンクを
-	// 見ない）、読み替えは要らない。GS の曲が 10 チャンネルに普通の音色を置いた場合も、
-	// 解除したあとは実機どおりに鳴る。
-	// 2026-12-13 の render.exe で確認: リセット無し・XG System On・GM2 System On の
-	// どれも、バンク 0 で 384 Hz・2.15 s のピアノになった（GM1 と GS はバンク 0 でも
-	// 打楽器のまま）。厳密な GM2 の鳴り方は drums10=off。
+	//   2. GM2 System On の後（GM2 では 10 チャンネルのバンク 0 が普通の音色にするが、
+	//      GM2 対応のシンセは打楽器を鳴らす。こちらの firmware も 2026-12-13 の
+	//      render.exe でバンク 0・384 Hz・2.15 s のピアノになったので、ここでも読み替える）
+	// XG System On・GM1 System On・GS Reset では解除する。XG は 10 パートを普通の音色に
+	// 使う曲があり、XG System On のあとのバンク 0 は曲がそう決めている。XG の Part Mode を
+	// 10 パートに書く（08 09 07 xx）のも曲の宣言として解除する。GM1 と GS は 10 チャンネルを
+	// 自分でリズムにするので（GM1 は 10 チャンネルのバンクを無視、GS はリズムパートが 10 番で
+	// バンクを見ない）、読み替えは要らない。解除したあとは実機どおりに鳴る。
+	// 厳密な GM2 の鳴り方は drums10=off。
 	struct ch10_state {
 		u8 status = 0, first = 0;
 		int n = 0;
@@ -181,14 +181,23 @@ public:
 		}();
 		return on;
 	}
-	// SysEx の中身（F0 と F7 を除く）が、10 チャンネルを自分でリズムにするリセットか
-	static bool ch10_reset_sysex(const u8 *sx, int n)
+	// SysEx の中身（F0 と F7 を除く）が、曲のモードを宣言するものか:
+	// XG System On、GM1 System On、GS Reset、XG の Part Mode を 10 パートに書くもの。
+	// GM2 System On（7E .. 09 03）は含めない: GM2 でもバンク 0 は 10 チャンネルを
+	// 普通の音色にするので、読み替えは続ける。
+	static bool ch10_disarm_sysex(const u8 *sx, int n)
 	{
 		if (n >= 4 && sx[0] == 0x7e && sx[2] == 0x09 && sx[3] == 0x01)          // GM1 System On
 			return true;
 		if (n >= 9 && sx[0] == 0x41 && sx[2] == 0x42 && sx[3] == 0x12 && sx[4] == 0x40 && sx[5] == 0x00 &&
 		    sx[6] == 0x7f && sx[7] == 0x00 && sx[8] == 0x41)                    // GS Reset
 			return true;
+		if (n >= 7 && sx[0] == 0x43 && (sx[1] & 0xf0) == 0x10 && sx[2] == 0x4c) {
+			if (sx[3] == 0x00 && sx[4] == 0x00 && sx[5] == 0x7e && sx[6] == 0x00) // XG System On
+				return true;
+			if (sx[3] == 0x08 && sx[4] == 0x09 && sx[5] == 0x07)                   // XG Part Mode, part 10
+				return true;
+		}
 		return false;
 	}
 	u8 ch10_drums_fix(int port, u8 byte)
@@ -200,7 +209,7 @@ public:
 		ch10_state &s = m_ch10[port];
 		if (s.in_sx) {
 			if (byte == 0xf7) {
-				if (ch10_reset_sysex(s.sx, s.sxn))
+				if (ch10_disarm_sysex(s.sx, s.sxn))
 					s.armed = false;       // モードは曲が決めた
 				s.in_sx = false;
 				s.sxn = 0;
