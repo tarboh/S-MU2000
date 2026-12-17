@@ -751,10 +751,14 @@ void engine::fill(float *left, float *right, int n, const float *in_l, const flo
 		log_line("エフェクトとして挿された: A/D パート 1・2 の音量を 100、パンを左右にした");
 	}
 	// **口の入切はここで**（gui.exe の ui/engine.h と同じ場所）
+	// boot() が起動前の頼みをもう効かせていたら、同じ値で切り替え直さない
+	// （set_native_engine は鳴っている音を離し、native の覚えを捨てる）
 	if (const int want = m_want_native.exchange(-1); want >= 0) {
-		m_mu->set_native_engine(want);
+		if (want != m_mu->native_engine()) {
+			m_mu->set_native_engine(want);
+			logf(want ? "engine: native (SH-2 runs only when needed)" : "engine: firmware");
+		}
 		m_native_engine.store(want);
-		logf(want ? "engine: native (SH-2 runs only when needed)" : "engine: firmware");
 	}
 	// Apply a pending C++ effects request
 	if (const int want = m_want_nfx.exchange(-1, std::memory_order_acq_rel); want >= 0) {

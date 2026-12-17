@@ -22,9 +22,9 @@ build/live.exe   <rom> --native-fx-full
 native_fx=2
 ```
 
-In the plugins (VST3, CLAP and VST2) this can also be switched by right-clicking the panel and choosing "Play effects in C++" (エフェクトを C++ で鳴らす).
-The choice is saved in the DAW project (the `native_fx=` line); the `plugin.ini` value is the starting value for new instances.
-`log.txt` records whether `plugin.ini` was found and where it was looked for.
+プラグイン（VST3・CLAP・VST2）でも、パネルを右クリック →「エフェクトを C++ で鳴らす」で切り替えられる（#288）。
+選んだ値は DAW のプロジェクトに残る。`plugin.ini` の値は、新しく挿したときの初めの値になる。
+`plugin.ini` が見つかったか、どこを探したかは `log.txt` に出る。
 
 ## 何をしているか
 
