@@ -30,7 +30,7 @@
         "typescript-eslint": "^8.76.0"
     },
     "overrides": {
-        "minimatch": "^11.0.17",
+        "minimatch": "^11.0.18",
         "semver": "^7.8.6"
     }
 }
