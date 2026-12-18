@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- S-MU2000 application icon, 16-32 px: the panel face, the LCD and the dial only -->
+  <rect x="1" y="3" width="30" height="26" rx="4" fill="#c4bdaa" stroke="#2e2c28" stroke-width="2"/>
+  <rect x="4" y="6" width="24" height="10" rx="1" fill="#96cd2d" stroke="#3c3a34" stroke-width="2"/>
+  <rect x="7" y="9" width="2" height="5" fill="#1e2a10"/>
+  <rect x="11" y="9" width="2" height="5" fill="#1e2a10"/>
+  <rect x="19" y="11" width="2" height="3" fill="#1e2a10"/>
+  <rect x="23" y="9" width="2" height="5" fill="#1e2a10"/>
+  <circle cx="22" cy="22.5" r="4.5" fill="#c8bfa0" stroke="#5a5240" stroke-width="1.5"/>
+  <rect x="5" y="20" width="6" height="5" rx="1" fill="#d8cda5" stroke="#7e765c" stroke-width="1"/>
+</svg>
