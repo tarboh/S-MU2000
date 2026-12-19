@@ -72,9 +72,13 @@ ifeq ($(origin CXX),default)
 CXX      := x86_64-w64-mingw32-g++
 endif
 PYTHON   ?= python3
+# The icon resource (src/app.rc) needs the cross windres too; plain windres
+# does not exist on macOS/Linux
+WINDRES  ?= x86_64-w64-mingw32-windres
 else
 CXX      ?= g++
 PYTHON   ?= python
+WINDRES  ?= windres
 endif
 # MSYS2 の DLL に依存させない。動的リンクのままだと、MSYS2 の環境の外
 # （素の PowerShell など）では起動に失敗して何も言わずに終わる
@@ -478,7 +482,7 @@ UI_OBJS := $(UI_SRCS:%.cpp=$(BUILD)/%.o)
 WIN_RES := $(BUILD)/app.res.o
 $(WIN_RES): src/app.rc art/icon/smu2000.ico
 	@mkdir -p $(dir $@)
-	windres $< -O coff -o $@
+	$(WINDRES) $< -O coff -o $@
 
 $(BUILD)/imgui/%.o: %.cpp
 	@mkdir -p $(dir $@)
