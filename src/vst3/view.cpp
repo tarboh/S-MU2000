@@ -189,9 +189,19 @@ plug_view::plug_view(engine &eng, FUnknown *owner)
 	// find_default() now searches the per-user settings directory on either
 	// platform (~/Library/Application Support/S-MU2000 on macOS)
 	const std::string lay = ui::layout::find_default();
-	if (!lay.empty()) {
-		std::string err;
-		m_impl->panel.lay().load(lay, err);
+	std::string lay_err;
+	const bool lay_ok = !lay.empty() && m_impl->panel.lay().load(lay, lay_err);
+	// どのパネルで描くかを一度だけ残す。絵が見つからないと黙って平たい組み込みの
+	// パネルになり、外からは見分けにくい（issue #294）
+	static std::atomic<bool> lay_logged{false};
+	if (!lay_logged.exchange(true)) {
+		if (lay_ok)
+			eng.log_line(("panel: " + lay).c_str());
+		else if (!lay.empty())
+			eng.log_line(("panel: " + lay + " could not be read (" + lay_err + "), using the built-in plain panel").c_str());
+		else
+			eng.log_line("panel: no art/real/panel.txt found, using the built-in plain panel "
+			             "(copy the zip's art folder into the S-MU2000 settings folder, or install the VST3 too)");
 	}
 	// 画面（パネルと PC の窓）で XG の値を触ったら、プラグインの口からホストのオートメーションへ伝える
 	m_impl->panel.xg().set_edit_listener([&eng](const xg::param &p, int part, int value) {

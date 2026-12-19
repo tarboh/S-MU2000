@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstring>
+#include <vector>
 
 namespace ui {
 
@@ -706,6 +707,29 @@ std::string layout::find_default()
 			if (exists(q))
 				return q;
 		}
+	}
+	// 6. 入れてある VST3 の束の中。1 ファイルのプラグイン（Windows の VST2 の .dll と
+	//    .clap、Linux の .clap）は絵を持てないので、VST3 を同じ機械に入れてあれば
+	//    その絵を借りる（issue #294）。束は VST3 の決まった置き場にしか探さない
+	{
+		const std::string tail = "S-MU2000.vst3/Contents/Resources/panel/panel.txt";
+		std::vector<std::string> roots;
+#if defined(_WIN32)
+		// 32 ビットのプラグインでは CommonProgramFiles が (x86) を指すので、64 ビット側も見る
+		for (const char *v : { "CommonProgramFiles", "CommonProgramW6432" }) {
+			const std::string base = smu2000::env(v);
+			if (!base.empty())
+				roots.push_back(base + "\\VST3\\");
+		}
+#elif !defined(__APPLE__)
+		if (const char *home = std::getenv("HOME"); home && *home)
+			roots.push_back(std::string(home) + "/.vst3/");
+		roots.push_back("/usr/local/lib/vst3/");
+		roots.push_back("/usr/lib/vst3/");
+#endif
+		for (const std::string &r : roots)
+			if (exists(r + tail))
+				return r + tail;
 	}
 	return {};
 }
