@@ -502,9 +502,9 @@ def background():
     brand_logo(d)
     # the logo line sits well clear of the LCD's frame; the bottoms of the
     # model logo, TONE GENERATOR and USB line up
-    end = model_logo(d, 432, 81)
+    end = model_logo(d, 460, 81)
     d.text(end + 10, 110, "TONE GENERATOR", 21, "start")
-    usb_logo(d, 1052, 110)
+    usb_logo(d, 1067, 110)
     format_logos(d)
 
     # ---- left block
