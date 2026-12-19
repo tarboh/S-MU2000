@@ -28,5 +28,19 @@ build/vstiprobe.exe build/S-MU2000.dll --audio
 ROM の探し方はほかのプラグイン形式と共通。`S-MU2000.dll` の隣、または
 `%LOCALAPPDATA%\S-MU2000\roms.txt` に、ROM のある場所を 1 行で書く。
 
+## パネルの絵
+
+VST2 は `.dll` 1 つだけなので、VST3 のように束の中に写真調のパネルの絵を持てない。
+絵が見つからないと、平たい組み込みのパネルで描く（issue #294）。次の順に探す。
+
+1. `%LOCALAPPDATA%\S-MU2000\art\real\panel.txt`（zip の `art` フォルダをここへ写す。
+   `.dll` をどこに入れても効くので、これがいちばん確か）
+2. `.dll` の隣と 1〜3 段上の `art\real\`（zip の `plugins\` に置いたままなら `..\art\real\` が当たる）
+3. 入れてある VST3 の束の中
+   （`C:\Program Files\Common Files\VST3\S-MU2000.vst3\Contents\Resources\panel\`）
+
+どれを使ったかは `%LOCALAPPDATA%\S-MU2000\log.txt` の `panel:` の行に出る。
+Windows の `.clap` も同じ 1 ファイルなので、同じ探し方をする。
+
 ソースには、公開されている VST 2.4 のバイナリインターフェースを必要な分だけ
 独自に宣言してある。提供終了済みの VST2 SDK は必要なく、同梱もしていない。

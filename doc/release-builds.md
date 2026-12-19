@@ -68,8 +68,10 @@ S-MU2000-<os>-<arch>/
 `art/real/panel.txt`+PNGs, `art/lcdfont.txt` (as `Contents/Resources/lcdfont.txt`) and
 `doc/vst3-readme.txt` are already copied inside the VST3/AU bundles (and the macOS CLAP
 bundle) by the Makefile. The top-level `art/` is for `bin/gui` and for the single-file
-plug-ins in `plugins/` (Windows/Linux CLAP, VST2), which find `../art/lcdfont.txt` only
-while they stay in this layout. `xgtest/fx_probe/fxsweep/`
+plug-ins in `plugins/` (Windows/Linux CLAP, VST2), which find `../art/lcdfont.txt` and
+`../art/real/` only while they stay in this layout. Copied alone into a plug-in folder they
+fall back to `<settings dir>/art/real/` or an installed VST3 bundle's `Resources/panel/`,
+else the built-in plain panel (issue #294; the log's `panel:` line says which). `xgtest/fx_probe/fxsweep/`
 and other dev tools are not in `all` and not shipped. ROMs, `bootcache/`, `nvram/`,
 `log.txt` are never shipped (see `README.md`: hardware-derived data is not distributed).
 
