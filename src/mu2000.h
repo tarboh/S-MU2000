@@ -145,6 +145,101 @@ public:
 	// （2026-09-17 に実機で確かめた）が、そのまま渡すと firmware の USB の受け口（0x042932）が
 	// 口の切り替えと読み、こちらが挟む `F5 <口>` と食い違う。範囲外の nn は読み捨てて口を変えない。
 	// 戻り値はバイトを回した口。`F5 nn` を読んだときは -1
+	//
+	// GM/GS ファイルは 10 チャンネルの音色を普通のバンクで選ぶ（Bank MSB 0）が、
+	// GM では 10 チャンネルは常にリズムなので、打楽器を期待している。
+	// XG では打楽器はバンク 126/127 なので、そのままではピアノになる
+	// （実機 MU2000 も同じ）。手持ちのライブラリを GM 音源と同じように鳴らすため、
+	// ポート A の 10 チャンネルに来たバンク 0〜63 は 127 に読み替える。
+	// 既定は切ってあり、S_MU2000_CH10_DRUMS=1 で入る（実機の鳴り方を変えないため）。
+	//
+	// 読み替えるのは、曲がまだモードを宣言していない間だけ:
+	//   1. ファイルがリセットをまったく送らない（GM のつもりでバンク 0 を書いたもの）
+	//   2. GM2 System On の後（GM2 では 10 チャンネルのバンク 0 が普通の音色にするが、
+	//      GM2 対応のシンセは打楽器を鳴らす。こちらの firmware も 2026-12-13 の
+	//      render.exe でバンク 0・384 Hz・2.15 s のピアノになったので、ここでも読み替える）
+	// XG System On・GM1 System On・GS Reset では解除する。XG は 10 パートを普通の音色に
+	// 使う曲があり、XG System On のあとのバンク 0 は曲がそう決めている。XG の Part Mode を
+	// 10 パートに書く（08 09 07 xx）のも曲の宣言として解除する。GM1 と GS は 10 チャンネルを
+	// 自分でリズムにするので（GM1 は 10 チャンネルのバンクを無視、GS はリズムパートが 10 番で
+	// バンクを見ない）、読み替えは要らない。解除したあとは実機どおりに鳴る。
+	// 厳密な GM2 の鳴り方は drums10=off。
+	struct ch10_state {
+		u8 status = 0, first = 0;
+		int n = 0;
+		u8 sx[12] = {};
+		int sxn = 0;
+		bool in_sx = false;
+		bool armed = true;                     // リセットが来るまでは読み替える
+	};
+	ch10_state m_ch10[MIDI_PORTS];
+	static bool ch10_drums_enabled()
+	{
+		static const bool on = [] {
+			const char *v = std::getenv("S_MU2000_CH10_DRUMS");
+			return v && v[0] == '1' && v[1] == '\0';
+		}();
+		return on;
+	}
+	// SysEx の中身（F0 と F7 を除く）が、曲のモードを宣言するものか:
+	// XG System On、GM1 System On、GS Reset、XG の Part Mode を 10 パートに書くもの。
+	// GM2 System On（7E .. 09 03）は含めない: GM2 でもバンク 0 は 10 チャンネルを
+	// 普通の音色にするので、読み替えは続ける。
+	static bool ch10_disarm_sysex(const u8 *sx, int n)
+	{
+		if (n >= 4 && sx[0] == 0x7e && sx[2] == 0x09 && sx[3] == 0x01)          // GM1 System On
+			return true;
+		if (n >= 9 && sx[0] == 0x41 && sx[2] == 0x42 && sx[3] == 0x12 && sx[4] == 0x40 && sx[5] == 0x00 &&
+		    sx[6] == 0x7f && sx[7] == 0x00 && sx[8] == 0x41)                    // GS Reset
+			return true;
+		if (n >= 7 && sx[0] == 0x43 && (sx[1] & 0xf0) == 0x10 && sx[2] == 0x4c) {
+			if (sx[3] == 0x00 && sx[4] == 0x00 && sx[5] == 0x7e && sx[6] == 0x00) // XG System On
+				return true;
+			if (sx[3] == 0x08 && sx[4] == 0x09 && sx[5] == 0x07)                   // XG Part Mode, part 10
+				return true;
+		}
+		return false;
+	}
+	u8 ch10_drums_fix(int port, u8 byte)
+	{
+		if (port != 0 || !ch10_drums_enabled())
+			return byte;
+		if (byte >= 0xf8)                      // realtime は状態を壊さない
+			return byte;
+		ch10_state &s = m_ch10[port];
+		if (s.in_sx) {
+			if (byte == 0xf7) {
+				if (ch10_disarm_sysex(s.sx, s.sxn))
+					s.armed = false;       // モードは曲が決めた
+				s.in_sx = false;
+				s.sxn = 0;
+				return byte;
+			}
+			if (byte & 0x80) {                 // 途中で切れた SysEx
+				s.in_sx = false;
+				s.sxn = 0;
+			} else {
+				if (s.sxn < int(sizeof s.sx))
+					s.sx[s.sxn++] = byte;
+				return byte;
+			}
+		}
+		if (byte & 0x80) {
+			if (byte == 0xf0) { s.in_sx = true; s.sxn = 0; }
+			s.status = byte < 0xf0 ? byte : 0;     // SysEx・システムの間はチャンネル状態を消す
+			s.n = 0;
+			return byte;
+		}
+		if (!s.armed)                          // リセット済み: 実機どおりに任せる
+			return byte;
+		if (s.status != 0xb9)                  // ポート A の 10 チャンネルだけ
+			return byte;
+		if (s.n == 0) { s.first = byte; s.n = 1; return byte; }
+		s.n = 0;
+		if (s.first == 0 && byte <= 63)        // Bank MSB 0〜63 → 打楽器
+			return 127;
+		return byte;
+	}
 	int midi_in(u8 byte, int port = 0)
 	{
 		if (port < 0 || port >= MIDI_PORTS)
@@ -172,6 +267,8 @@ public:
 			}
 		}
 		const int to = m_cable[port];
+		if (to < MIDI_PORTS)
+			byte = ch10_drums_fix(to, byte);
 		if (to >= MIDI_PORTS) {                // 口 E は本体（firmware）には行かない。ボードだけが聞く
 			board_midi_in(byte);
 			return to;
