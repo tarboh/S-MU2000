@@ -253,6 +253,9 @@ endif()
 # toolchain only shows up where its CRT/winapi headers disagree (font_file.h);
 # the plug-in exports are __declspec(dllexport) either way.
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+  # src/app.rc (ICON 1, what window_win.cpp loads for its window class).
+  # RC is a Windows language; the Makefile compiles the same file with windres
+  enable_language(RC)
   # no gamepad support, so no XInput (Makefile: IMGUI_FLAGS)
   add_compile_definitions(IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)
 
@@ -309,6 +312,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     ${PC_WIN_SRCS} ${IMGUI_CORE} ${IMGUI_WIN_BACKENDS} ${VST3_SDK_SRCS})
 
   foreach(p smu2000-vst3 smu2000-clap smu2000-vst2)
+    target_sources(${p} PRIVATE src/app.rc)
     target_include_directories(${p} PRIVATE src src/compat
       third_party/vst3 third_party/clap third_party/imgui)
     target_link_libraries(${p} PRIVATE smu2000_core ${PLUGIN_WIN_LIBS})
@@ -374,7 +378,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     src/ui/audio_out.cpp src/ui/audio_in.cpp src/ui/midi_in.cpp src/ui/midi_out.cpp
     src/ui/layout.cpp src/ui/svg.cpp src/ui/player.cpp src/xg/model.cpp)
   add_executable(gui src/gui.cpp ${GUI_WIN_UI_SRCS} ${PC_WIN_SRCS}
-    ${IMGUI_CORE} ${IMGUI_WIN_BACKENDS} src/ui/app_win.cpp src/ui/window_win.cpp)
+    ${IMGUI_CORE} ${IMGUI_WIN_BACKENDS} src/ui/app_win.cpp src/ui/window_win.cpp
+    src/app.rc)
   target_include_directories(gui PRIVATE src src/compat third_party/imgui)
   target_link_libraries(gui PRIVATE smu2000_core ${PLUGIN_WIN_LIBS})
   if(ASIO)

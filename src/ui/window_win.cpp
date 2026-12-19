@@ -17,7 +17,10 @@
 
 #include "ui/rom_locate.h"
 
+#include "compat/paths.h"
+
 #include <cstdio>
+#include <cstdlib>
 #include <windowsx.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -49,6 +52,67 @@ double body_aspect()
 int client_h_for(int client_w)
 {
 	return int(std::lround(client_w / body_aspect())) + g_win->panel.top_inset();
+}
+
+// ---- Where the main window stood last time
+//
+// gui.ini remembers ports, volume and the rest, but not the frame, and Windows
+// keeps no place for a window a program creates: without this the panel opens
+// in the top-left corner every start. The file lives next to gui.ini and holds
+// the corner and the client width. A place that no longer lands on a monitor
+// is ignored - the screen it was on could have been unplugged since. The LCD
+// window has its own narrow shape and is not stored, so it cannot overwrite
+// the main window's place.
+std::string place_path()
+{
+	const std::string dir = smu2000::config_dir();
+	return dir.empty() ? std::string() : smu2000::join(dir, "window.ini");
+}
+
+bool load_place(int &x, int &y, int &w)
+{
+	const std::string path = place_path();
+	if (path.empty())
+		return false;
+	std::FILE *f = std::fopen(path.c_str(), "rb");
+	if (!f)
+		return false;
+	char line[128];
+	bool have_x = false, have_y = false;
+	while (std::fgets(line, sizeof(line), f)) {
+		int v = 0;
+		if (std::sscanf(line, "x=%d", &v) == 1) {
+			x = v;
+			have_x = true;
+		} else if (std::sscanf(line, "y=%d", &v) == 1) {
+			y = v;
+			have_y = true;
+		} else if (std::sscanf(line, "w=%d", &v) == 1) {
+			w = v;                    // client width, the same unit make_window takes
+		}
+	}
+	std::fclose(f);
+	return have_x && have_y;
+}
+
+void save_place(HWND hwnd)
+{
+	// --nomidi keeps the settings as they are, and --lcd never stores a place
+	if (!hwnd || g_win->keep_settings || g_win->lcd_only)
+		return;
+	if (IsIconic(hwnd) || IsZoomed(hwnd))
+		return;                      // minimized or maximized: keep the normal place
+	RECT r{}, cr{};
+	if (!GetWindowRect(hwnd, &r) || !GetClientRect(hwnd, &cr))
+		return;
+	const std::string path = place_path();
+	if (path.empty())
+		return;
+	smu2000::ensure_dir(path.substr(0, path.find_last_of("\\/")));
+	if (std::FILE *f = std::fopen(path.c_str(), "wb")) {
+		std::fprintf(f, "x=%ld\ny=%ld\nw=%ld\n", long(r.left), long(r.top), long(cr.right));
+		std::fclose(f);
+	}
 }
 
 // Keep the client area, excluding the title bar and resize frame, at the
@@ -123,17 +187,40 @@ bool make_window(const char *title, int w, int h)
 	wc.hCursor       = LoadCursor(nullptr, IDC_ARROW);
 	wc.lpszClassName = "SMU2000Panel";
 	wc.hbrBackground = nullptr;
+	// ICON 1 comes from src/app.rc; without hIcon Windows draws the generic
+	// application icon in the title bar and the taskbar whatever the exe holds.
+	// WNDCLASSA has no hIconSm, so the small one is Windows' own scaling
+	wc.hIcon = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(1), IMAGE_ICON,
+	                             GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);
+	if (!wc.hIcon)
+		wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
 	RegisterClassA(&wc);
 
 	const DWORD style = g_win->lcd_only ? (WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX)
 	                                      : WS_OVERLAPPEDWINDOW;
+	// Where it stood last time, and how wide: window.ini keeps both. The place
+	// is used only while that corner is still on a monitor; an explicit --size
+	// keeps the width it asked for
+	int place_x = CW_USEDEFAULT, place_y = CW_USEDEFAULT;
+	if (!g_win->lcd_only) {
+		int sx = 0, sy = 0, sw = 0;
+		if (load_place(sx, sy, sw)) {
+			RECT probe{ sx, sy, sx + 200, sy + 100 };
+			if (MonitorFromRect(&probe, MONITOR_DEFAULTTONULL)) {
+				place_x = sx;
+				place_y = sy;
+				if (!g_win->size_given && sw >= 300)
+					w = sw;
+			}
+		}
+	}
 	// The first size follows the same ratio as dragging does; --size's
 	// width wins, the height is worked out from it
 	h = std::max(60, client_h_for(w));
 	RECT want{ 0, 0, w, h };
 	AdjustWindowRect(&want, style, FALSE);
 	HWND hwnd = CreateWindowA("SMU2000Panel", title, style,
-	                          CW_USEDEFAULT, CW_USEDEFAULT,
+	                          place_x, place_y,
 	                          want.right - want.left, want.bottom - want.top,
 	                          nullptr, nullptr, inst, nullptr);
 	if (!hwnd)
@@ -314,6 +401,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	case WM_KILLFOCUS:
 		g_win->focus_lost();                    // 窓から離れたら全部離す
 		return 0;
+
+	case WM_EXITSIZEMOVE:                   // the user let go of the frame
+		save_place(hwnd);
+		return 0;
+
+	case WM_CLOSE:
+		save_place(hwnd);
+		return DefWindowProcA(hwnd, msg, wp, lp);
 
 	case WM_DESTROY:
 		imshell::dx11_stop(g_im);

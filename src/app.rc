@@ -1,0 +1,4 @@
+// The application icon. src/ui/window_win.cpp loads ICON 1 for the window
+// class; the picture is the one drawn for the app in art/icon.
+#define IDI_ICON1 1
+IDI_ICON1 ICON "../art/icon/smu2000.ico"
