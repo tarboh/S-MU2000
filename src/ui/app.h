@@ -147,6 +147,7 @@ public:
 	struct engine *eng = nullptr;    // set once the ROMs are loaded
 	std::atomic<int> *state = nullptr; // the engine's, so menus can grey out
 	bool lcd_only = false;           // --lcd: the LCD on its own
+	bool size_given = false;         // --size: the width asked for on the command line
 	std::string layout_path;
 
 	// Editor sending shares physical endpoints with the routing matrix.
@@ -1450,6 +1451,7 @@ public:
 	void setup_for_window(const tool_args &a, const window_options &w, bool factory)
 	{
 		lcd_only = w.lcd_only;
+		size_given = a.size_given;
 		wire_send_out();
 		panel.set_lcd_only(lcd_only);
 		if (!lcd_only) {
