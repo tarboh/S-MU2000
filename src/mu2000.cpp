@@ -2787,8 +2787,17 @@ bool mu2000::native_midi(u8 byte, int port)
 				// SysEx で 33 にしているのに CC91 の 40 のまま鳴っていた）
 				if (byte == 0xf7)
 					native_sysex(fire);
+				// **GM システムオン（7E 7F 09 01・03）も重い**。中身が 4 バイトしかないので、
+				// 下の「5 バイト目で決める」に一度も届かず、33ms しか回していなかった。
+				// GM2 システムオンでは firmware がリバーブを組み直す（MEG のプログラムを書く）ので、
+				// それが細く回した firmware で 1 秒以上かかり、その間の音にリバーブが無かった
+				const bool gm_on = byte == 0xf7 && m_sx_pos == 4 && m_sx[0] == 0x7e && m_sx[2] == 0x09;
 				m_sx_pos = -1;
 				m_fw_hold = std::max(m_fw_hold, u32(44100 / 30));
+				if (gm_on) {
+					m_fw_hold = std::max(m_fw_hold, fx_hold());
+					m_fw_why = 1;
+				}
 			}
 			if (m_fw_why != 1)
 				m_fw_why = 2;
@@ -2827,7 +2836,8 @@ bool mu2000::native_midi(u8 byte, int port)
 		m_sx_pos++;
 		// XG のパラメータチェンジ（43 1n 4C hh mm ll …）かどうかは 3 バイトで分かる。
 		// そうならもう 1 バイト（ll）まで待って細かく分ける。そうでないもの
-		// （GM システムオンなど）は 5 バイトで決める＝前と同じ
+		// （GS リセットなど）は 5 バイトで決める＝前と同じ。中身が 4 バイトの
+		// GM システムオンはここに届かないので、F7 で決める（上）
 		const bool xg_param = m_sx[0] == 0x43 && (m_sx[1] & 0xf0) == 0x10 && m_sx[2] == 0x4c;
 		if (m_sx_pos == (xg_param ? 6 : 5)) {
 			// **重いのは「MEG のプログラムを書き直すもの」だけ**。
