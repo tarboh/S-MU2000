@@ -1059,6 +1059,10 @@ std::vector<uint8_t> engine::with_settings(std::vector<uint8_t> blob)
 	if (blob.empty())
 		return blob;
 	std::string text = std::string("analog=") + (analog() ? "1" : "0") + "\na_to_e=" + (a_to_e() ? "1" : "0") + "\n";
+	// Only once the view has said (or a state did): an instance that never had its
+	// window open keeps following plugin.ini
+	if (const int l = m_list_on_open.load(std::memory_order_relaxed); l >= 0)
+		text += std::string("list_on_open=") + (l ? "1" : "0") + "\n";
 	// Not before boot: the ini value isn't known yet
 	if (state() == status::ready || m_want_nfx.load(std::memory_order_acquire) >= 0)
 		text += "native_fx=" + std::to_string(native_fx()) + "\n";
@@ -1097,6 +1101,8 @@ std::string engine::take_settings(const uint8_t *&p, size_t &n)
 			set_analog(line.back() == '1');
 		else if (line == "a_to_e=1" || line == "a_to_e=0")
 			set_a_to_e(line.back() == '1');
+		else if (line == "list_on_open=1" || line == "list_on_open=0")
+			set_list_on_open(line.back() == '1');
 		else if (line == "native_fx=0" || line == "native_fx=1" || line == "native_fx=2")
 			request_native_fx(line.back() - '0');
 		else if (line == "native_engine=0" || line == "native_engine=1")
@@ -1106,6 +1112,23 @@ std::string engine::take_settings(const uint8_t *&p, size_t &n)
 	}
 	// ボードの行が 1 つも無くても「ボード無し」として外させる（空のままだと前のボードが残る）
 	return boards.empty() ? std::string("none\n") : boards;
+}
+
+// plugin.ini の list_on_open=1（issue #293）。窓を開くときに 1 度読むだけなので、boot の読み方とは別に持つ
+bool engine::list_on_open_default()
+{
+	const std::string ini_dir = smu2000::config_dir();
+	if (ini_dir.empty())
+		return false;
+	bool on = false;
+	if (std::FILE *f = std::fopen(smu2000::join(ini_dir, "plugin.ini").c_str(), "rb")) {
+		char line[256];
+		while (std::fgets(line, sizeof(line), f))
+			if (!std::strncmp(line, "list_on_open=", 13))
+				on = line[13] == '1';
+		std::fclose(f);
+	}
+	return on;
 }
 
 std::vector<uint8_t> engine::save_xg_setup()

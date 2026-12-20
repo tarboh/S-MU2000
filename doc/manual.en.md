@@ -326,6 +326,7 @@ Takes effect when the plugin is loaded again.
 |---|---|
 | `usb=0` | Start with the DIN ports (A and B, 32 parts) instead of the USB ports (A-D) |
 | `threaded=0` | Run the second tone generator chip inside the host's audio thread instead of the plugin's own thread |
+| `list_on_open=1` | A new instance opens the list window with the panel (after that, each instance remembers whether the list was open) |
 
 ## 8. Where settings are stored
 

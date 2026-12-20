@@ -283,6 +283,7 @@ tresult PLUGIN_API plug_view::attached(void *parent, FIDString type)
 	}
 	m_impl->panel.resize(m_w, m_h);
 	detect_scale();
+	m_frames = 0;
 	engine::trace("view attached done", this);
 	return kResultOk;
 }
@@ -452,6 +453,21 @@ void plug_view::repaint(ImDrawList *dl, const ui::im::fonts &fonts, int w, int h
 		m_engine.restart();
 
 	m_impl->panel.tick(m_engine.panel());
+	// **一覧をパネルと一緒に開く**（issue #293）。前にこのインスタンスの窓を閉じたとき一覧が
+	// 開いていたら（初めてなら plugin.ini の list_on_open=1 なら）、2 コマ目で開く。1 コマ目は
+	// パネルを画面に出すのを先にする（ホストが窓を前に出し終えてから、一覧をその上に出す）。
+	// 開いてからは、一覧が見えているかを毎コマ控える。それが状態に入り、次に開くときに使われる。
+	// 開くのは下の pc_frame の要求と同じく描画の途中なので、パネルの ImGui の文脈を戻す（ui/pc_host.h）
+	if (m_window && m_frames == 1 && m_engine.list_on_open() && !m_window->pc_visible(PC_LIST)) {
+		ImGuiContext *const panel_ctx = ImGui::GetCurrentContext();
+		m_engine.log_line("一覧をパネルと一緒に開く（list_on_open）");
+		m_window->open_pc_window(PC_LIST);
+		ImGui::SetCurrentContext(panel_ctx);
+	}
+	if (m_window && m_frames >= 1)
+		m_engine.set_list_on_open(m_window->pc_visible(PC_LIST));
+	if (m_frames < 2)
+		m_frames++;
 	// PC で触る窓（一覧・エディタ）。見えていなければ何もしない
 	if (m_window)
 		m_window->pc_frame(m_impl->panel.xg(), m_impl->panel.ram(), m_engine.panel());

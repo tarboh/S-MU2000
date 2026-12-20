@@ -495,6 +495,12 @@ its own ImGui context, so the list and editor can be open together. Closing
 hides rather than destroys, so reopening shows the same state. Redraw is the
 panel's 30 frames per second, from the display thread. CLAP has the same.
 
+**The list comes back with the panel** (issue #293). If the list was open
+when the plug-in window closed, it opens again the next time the window
+opens. This is remembered per instance and saved with the project. A new
+instance opens the list with the panel when `plugin.ini` has
+`list_on_open=1`.
+
 ## Not there yet
 
 - individual outputs (the hardware's six); stereo only for now

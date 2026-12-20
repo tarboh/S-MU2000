@@ -149,6 +149,9 @@ private:
 	// The host resized the editor while it was open: the width is written
 	// to the settings folder when the window goes (view.cpp, last_width)
 	bool m_resized = false;
+	// Frames painted since the window was attached, up to 2: the list window
+	// opens on the second (issue #293), once the panel is on the screen
+	int m_frames = 0;
 	// 窓の実の幅（m_w）と、覚える幅（論理の幅）の比。覚える幅は m_w / m_scale（issue #246）。
 	//
 	// ホストが setContentScaleFactor で拡大率をくれたら、m_scale はその値で、getSize は実の幅をそのまま
