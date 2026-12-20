@@ -127,6 +127,10 @@ public:
 		else
 			open_pc(*pc_window_for_kind(kind, m_list, m_editor, m_fx, m_shapes, m_master, m_sampling));
 	}
+	bool pc_visible(int kind) const override
+	{
+		return kind == PC_LIST && m_list.visible();
+	}
 
 private:
 	static LRESULT CALLBACK wnd_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp);

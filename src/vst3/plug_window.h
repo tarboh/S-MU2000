@@ -127,6 +127,10 @@ public:
 	// bar at the top of the panel. Platforms without PC windows leave this
 	// alone
 	virtual void open_pc_window(int kind) {}
+
+	// Whether that PC window is on the screen (issue #293: the view remembers
+	// whether the list was open, to open it again with the panel)
+	virtual bool pc_visible(int kind) const { return false; }
 };
 
 // The platform type string this build answers to: kPlatformTypeHWND on

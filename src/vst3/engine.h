@@ -148,6 +148,18 @@ public:
 	// マルチパートのボードを鳴らすにはこれを入れる（`F5 05` を前に付けても同じ）。状態（save_state）に入る
 	void set_a_to_e(bool on) { m_a_to_e.store(on, std::memory_order_relaxed); }
 	bool a_to_e() const { return m_a_to_e.load(std::memory_order_relaxed); }
+	// Whether the list window opens with the plug-in window (issue #293). The view
+	// records it while the panel is open (was the list up?), so it comes back the
+	// next time. -1 = this instance never said, use plugin.ini's list_on_open
+	// (list_on_open_default). Goes into the state (save_state)
+	void set_list_on_open(bool on) { m_list_on_open.store(on ? 1 : 0, std::memory_order_relaxed); }
+	bool list_on_open() const
+	{
+		const int v = m_list_on_open.load(std::memory_order_relaxed);
+		return v < 0 ? list_on_open_default() : v != 0;
+	}
+	// plugin.ini's list_on_open=1: new instances open the list with the panel
+	static bool list_on_open_default();
 	// **エフェクトとして挿したとき用**（VST3・CLAP の「S-MU2000 FX」。issue #191）。A/D パートの音量は XG の
 	// 初期値が 0 なので、そのままでは入れた音が出てこない。起動し切った最初の区間で、AD1・AD2 の音量を 100、
 	// パンを左いっぱい・右いっぱいにする（ステレオの入力がステレオのまま通る）。ホストが状態を戻したら
@@ -400,6 +412,7 @@ private:
 
 	// 音の出口と、口 A から口 E への回し（上の set_analog・set_a_to_e）
 	std::atomic<bool> m_analog{false}, m_a_to_e{false};
+	std::atomic<int> m_list_on_open{-1};  // set_list_on_open。-1 は plugin.ini に従う
 	smu2000::analog_out m_dc{ NATIVE_RATE };
 	bool m_analog_was = false;           // 音声の糸だけが触る
 	// 状態の後ろに付ける、プラグインの設定（save_state・load_state）。m_machine を持って呼ぶこと

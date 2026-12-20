@@ -1662,6 +1662,16 @@ int main(int argc, char **argv)
 	if (view_seconds > 0) {
 		proc->setProcessing(false);
 		const int rc = run_view(comp, proc, ctrl, view_seconds);
+		// 画面を閉じたあとの状態（issue #293: 一覧が開いていたかが後ろに付く）
+		if (!state_out.empty()) {
+			mem_stream st;
+			if (comp->getState(&st) == kResultOk)
+				if (FILE *f = std::fopen(state_out.c_str(), "wb")) {
+					std::fwrite(st.bytes().data(), 1, st.size(), f);
+					std::fclose(f);
+					std::printf("状態を書き出した: %zu バイト\n", st.size());
+				}
+		}
 		comp->setActive(false);
 		comp->terminate();
 		if (proc) proc->release();
