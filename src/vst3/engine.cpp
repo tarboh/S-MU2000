@@ -292,7 +292,10 @@ void engine::boot()
 		m_state.store(status::failed, std::memory_order_release);
 		return;
 	}
-	logf("ROM: %s", dir.c_str());
+	// Paths are code-page bytes on Windows (they go to fopen); log.txt and the
+	// on-screen message are UTF-8, so a non-ASCII folder name came out garbled
+	const std::string dir_shown = smu2000::ansi_to_utf8(dir);
+	logf("ROM: %s", dir_shown.c_str());
 	ui::driver::publish_message(m_bridge, "ROM 読み込み中");
 
 	std::unique_ptr<mu2000> mu = std::make_unique<mu2000>();
@@ -438,7 +441,7 @@ void engine::boot()
 	// 変えたものは DAW のプロジェクトに残るし、何枚も挿されたときに
 	// 同じファイルを取り合わずに済む
 	if (nvram::load(*mu))
-		logf("設定: %s", nvram::path(*mu).c_str());
+		logf("設定: %s", smu2000::ansi_to_utf8(nvram::path(*mu)).c_str());
 
 	// 鍵は起動に使うワーク RAM も混ぜるので、reset() の前に作る
 	const u64 boot_key = bootcache::key(*mu);
@@ -449,7 +452,7 @@ void engine::boot()
 	// そのたびに黙ることが無くなる。
 	// **reset() のあとで読むこと**（タイマが揃っていないと形が合わない）
 	if (bootcache::load(*mu, boot_key)) {
-		logf("起動: 前の写しから（%s）", bootcache::path(boot_key).c_str());
+		logf("起動: 前の写しから（%s）", smu2000::ansi_to_utf8(bootcache::path(boot_key)).c_str());
 		if (native_engine) {
 			mu->set_native_engine(native_engine);
 			m_native_engine.store(native_engine);
@@ -466,8 +469,8 @@ void engine::boot()
 			logf("plugin.ini: cal=1（写し取りの道に戻す）");
 		}
 		m_mu = std::move(mu);
-		m_message = warn.empty() ? std::string("ROM: ") + dir
-		                         : std::string("ROM: ") + dir + "\n警告: " + warn;
+		m_message = warn.empty() ? std::string("ROM: ") + dir_shown
+		                         : std::string("ROM: ") + dir_shown + "\n警告: " + warn;
 		m_state.store(status::ready, std::memory_order_release);
 		ui::driver::publish_now(*m_mu, m_bridge, true, nullptr);
 		return;
@@ -513,7 +516,7 @@ void engine::boot()
 	logf("起動: 音 %.2f 秒ぶん / 実時間 %.2f 秒", double(i) / NATIVE_RATE, wall);
 	// 次からはここまでを飛ばせるように残す
 	if (bootcache::save(*mu, boot_key))
-		logf("起動の写しを残した: %s", bootcache::path(boot_key).c_str());
+		logf("起動の写しを残した: %s", smu2000::ansi_to_utf8(bootcache::path(boot_key)).c_str());
 
 	if (native_engine) {
 		mu->set_native_engine(native_engine);
@@ -524,8 +527,8 @@ void engine::boot()
 			logf("写し取り: %d 音色を前の写しから", int(mu->native_cal_count()));
 	}
 	m_mu = std::move(mu);
-	m_message = warn.empty() ? std::string("ROM: ") + dir
-	                         : std::string("ROM: ") + dir + "\n警告: " + warn;
+	m_message = warn.empty() ? std::string("ROM: ") + dir_shown
+	                         : std::string("ROM: ") + dir_shown + "\n警告: " + warn;
 	// A restore that arrived before the machine came up is kept in
 	// m_deferred_state and applied by the first fill() (apply_deferred_state),
 	// which is also where the m_machine lock is already held

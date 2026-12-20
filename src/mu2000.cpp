@@ -394,7 +394,7 @@ bool mu2000::load_program(const std::string &path)
 {
 	std::vector<u8> raw;
 	if (!read_file(path, raw, 0x400000)) {
-		m_error = CLI_T("Cannot read the program ROM (not 4MB, or not found): ", "プログラム ROM を読めない（4MB でないか、見つからない）: ") + path;
+		m_error = CLI_T("Cannot read the program ROM (not 4MB, or not found): ", "プログラム ROM を読めない（4MB でないか、見つからない）: ") + smu2000::ansi_to_utf8(path);
 		return false;
 	}
 	return load_program_data(raw.data(), raw.size());
@@ -448,7 +448,7 @@ bool mu2000::load_wave(const std::string &dir)
 	for (int i = 0; i < 4; i++) {
 		const std::string path = dir + "/" + WAVE_ROM_NAMES[i];
 		if (!read_file(path, parts[i], 0x800000)) {
-			m_error = CLI_T("Cannot read the wave ROM (not 8MB, or not found): ", "波形 ROM を読めない（8MB でないか、見つからない）: ") + path;
+			m_error = CLI_T("Cannot read the wave ROM (not 8MB, or not found): ", "波形 ROM を読めない（8MB でないか、見つからない）: ") + smu2000::ansi_to_utf8(path);
 			return false;
 		}
 	}
@@ -488,7 +488,7 @@ bool mu2000::load_sintab(const std::string &path)
 {
 	std::vector<u8> raw;
 	if (!read_file(path, raw, 0x10000)) {
-		m_error = CLI_T("Cannot read the sine table (not 64KB, or not found): ", "sin 表を読めない（64KB でないか、見つからない）: ") + path;
+		m_error = CLI_T("Cannot read the sine table (not 64KB, or not found): ", "sin 表を読めない（64KB でないか、見つからない）: ") + smu2000::ansi_to_utf8(path);
 		return false;
 	}
 	return load_sintab_data(raw.data(), raw.size());
@@ -620,7 +620,7 @@ bool mu2000::load_lcd_font(const std::string &path)
 {
 	auto rom = std::make_shared<std::vector<u8>>();
 	if (!read_file(path, *rom, 0x1000)) {
-		m_error = CLI_T("Cannot read the LCD font (not 4KB, or not found): ", "LCD の字を読めない（4KB でないか、見つからない）: ") + path;
+		m_error = CLI_T("Cannot read the LCD font (not 4KB, or not found): ", "LCD の字を読めない（4KB でないか、見つからない）: ") + smu2000::ansi_to_utf8(path);
 		return false;
 	}
 	set_lcd_font(std::move(rom));

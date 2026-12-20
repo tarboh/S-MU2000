@@ -144,6 +144,34 @@ inline std::string path_to_ansi(const std::filesystem::path &p)
 #endif
 }
 
+// An ANSI string (a path, or an error message with a path in it) as UTF-8, for
+// text that is shown or logged rather than opened: log.txt is UTF-8 and so is
+// the plug-in's on-screen message, and a code-page path dropped into either
+// came out garbled wherever the folder name was not plain ASCII. Only for
+// display -- keep the ANSI string for fopen. Elsewhere paths already are UTF-8
+inline std::string ansi_to_utf8(const std::string &s)
+{
+#if defined(_WIN32)
+	if (s.empty())
+		return {};
+	const int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), int(s.size()), nullptr, 0);
+	if (n <= 0)
+		return s;
+	std::wstring w(size_t(n), L'\0');
+	if (MultiByteToWideChar(CP_ACP, 0, s.c_str(), int(s.size()), w.data(), n) <= 0)
+		return s;
+	const int m = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), n, nullptr, 0, nullptr, nullptr);
+	if (m <= 0)
+		return s;
+	std::string u(size_t(m), '\0');
+	if (WideCharToMultiByte(CP_UTF8, 0, w.c_str(), n, u.data(), m, nullptr, nullptr) <= 0)
+		return s;
+	return u;
+#else
+	return s;
+#endif
+}
+
 // An environment variable, or "" if it is not set.
 //
 // On Windows this reads the process environment through Win32 rather than the
