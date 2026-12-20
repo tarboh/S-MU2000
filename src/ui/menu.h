@@ -92,6 +92,7 @@ enum : int {
 	ID_CARD_OPEN = 5010, ID_CARD_EJECT = 5011, ID_CARD_FOLDER = 5012,
 	ID_PLAY_FILE = 5100, ID_STOP_FILE = 5101, ID_PORTS34_FOLD = 5102, ID_PORTS34_DROP = 5103,
 	ID_THIN_BENDS = 5104,    // the player lightens heavy MIDI (issue #82)
+	ID_PLAYER_RESET = 5105,
 	ID_FACTORY = 5200,
 	ID_SETTINGS = 5220,
 	ID_RESTART = 5201,       // power the MU off and on
@@ -120,7 +121,7 @@ static_assert([] {
 	                        ID_CARD_NEW128, ID_CARD_OPEN, ID_CARD_EJECT, ID_CARD_FOLDER,
 	                        ID_PLAY_FILE, ID_STOP_FILE, ID_FACTORY, ID_RESTART, ID_NATIVE_FX,
 	                        ID_NATIVE_ENGINE, ID_SETTINGS,
-	                        ID_PORTS34_FOLD, ID_PORTS34_DROP, ID_THIN_BENDS, ID_PC_EDITOR, ID_OVERVIEW,
+	                        ID_PORTS34_FOLD, ID_PORTS34_DROP, ID_THIN_BENDS, ID_PLAYER_RESET, ID_PC_EDITOR, ID_OVERVIEW,
 	                        ID_OUTPUT_DIGITAL, ID_OUTPUT_ANALOG, ID_OUTPUT_LIMITER, ID_RESET_GM, ID_RESET_GS, ID_RESET_XG, ID_MIDI_PANIC, ID_RATE_AUTO, ID_AUDIO_DEFAULT, ID_INE_NONE };
 	for (size_t i = 0; i < std::size(singles); i++)
 		for (size_t j = 0; j < i; j++)
@@ -170,6 +171,7 @@ struct menu_state {
 	std::string play_name;
 	bool fold34 = true;      // ports 3+4 of a MIDI file fold onto A and B
 	bool thin_bends = false; // the player lightens heavy MIDI (bends, Roland display data)
+	bool player_reset = true;
 	bool ready = false;      // the firmware is up (factory reset is offered)
 	bool native_fx = false;  // lightweight C++ effects are on
 	bool native_engine = false;  // skip-firmware ports, toggled live for listening tests
@@ -354,6 +356,7 @@ inline std::vector<menu_group> menu_card(const menu_state &s)
 		std::snprintf(stop, sizeof(stop), "%s", UI_TEXT(menu_stop, "Stop"));
 	g.items.push_back(text(stop, ID_STOP_FILE, false, s.playing));
 	g.items.push_back(text(UI_TEXT(menu_thin_bends, "Lighten heavy MIDI: thin pitch bends, drop Roland display data (unlike the real unit)"), ID_THIN_BENDS, s.thin_bends, true));
+	g.items.push_back(text(UI_TEXT(player_reset, "Reset songs without an initial reset"), ID_PLAYER_RESET, s.player_reset, true));
 	// What to do with a MIDI file that uses ports 3 and 4
 	g.items.push_back(separator());
 	g.items.push_back(text(UI_TEXT(menu_fold34, "Fold ports 3+4 onto A and B (DIN ports only)"), ID_PORTS34_FOLD, s.fold34, true));

@@ -71,6 +71,8 @@ inline const ui_texts &ja_texts()
 		.menu_fold34 = "口 3・4 を A・B に重ねて鳴らす（DIN の口のとき）",
 		.menu_drop34 = "口 3・4 は鳴らさない（DIN の口のとき）",
 		.menu_thin_bends = "重い MIDI を軽くする（ピッチベンドの間引き・Roland の液晶のデータ。実機とは違う鳴り方）",
+		.player_reset = "Reset songs without an initial reset", // TODO: Japanese
+		.player_reset_tip = "Send XG System On before playback and seeking if the song\nhas no GM, GM2, GS or XG reset before the first note.", // TODO: Japanese
 		.menu_out_title = "音の出口",
 		.menu_out_digital = "デジタル（S/PDIF。DPCM の直流も残る）",
 		.menu_out_analog = "アナログ（LINE OUT・PHONES。直流を切る）",

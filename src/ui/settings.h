@@ -36,6 +36,7 @@ inline constexpr const char *SET_AUDIO_IN = "audio_in";
 inline constexpr const char *SET_CARD = "smartmedia";
 inline constexpr const char *SET_PORTS34 = "ports34";
 inline constexpr const char *SET_THIN_BENDS = "thin_bends";   // 再生でピッチベンドを間引く（1 / 0）
+inline constexpr const char *SET_PLAYER_RESET = "player_reset";
 inline constexpr const char *SET_OUTPUT = "output";
 inline constexpr const char *SET_BOARD = "board";             // 架空のプラグインボード（fc。無ければ空）
 inline constexpr const char *SET_BOARD_PART = "board_part";   // そのパート（1-64）
@@ -119,6 +120,7 @@ struct remembered {
 	float ad_knob = 0.45f; // the panel's A/D INPUT knob (bridge::AD_KNOB_DEFAULT is unity)
 	bool fold34 = true;   // ports34=fold (MIDI file ports 3+4 onto A+B)
 	bool thin_bends = false; // thin_bends=1 (the player thins dense pitch bends)
+	bool player_reset = true;
 	bool analog = false;  // output=analog (DC removed)
 	std::string edit_out; // edit_out= (the voice window's send-to port; empty = the panel's ports)
 	int board = 0;        // board=fc / fc16 (the imaginary plug-in board, mu2000::VBOARD_FC / VBOARD_FC16; 0 = none)
@@ -188,6 +190,7 @@ inline settings_map collect_settings(const remembered &r)
 	kv.emplace_back(SET_AD_KNOB, vol);
 	kv.emplace_back(SET_PORTS34, r.fold34 ? "fold" : "drop");
 	kv.emplace_back(SET_THIN_BENDS, r.thin_bends ? "1" : "0");
+	kv.emplace_back(SET_PLAYER_RESET, r.player_reset ? "1" : "0");
 	kv.emplace_back(SET_OUTPUT, r.analog ? "analog" : "digital");
 	kv.emplace_back(SET_EDIT_OUT, r.edit_out);
 	static const char *const BOARD_KINDS[8] = { "", "fc", "fc16", "dls", "user", "user16", "fm16", "harm16" };
@@ -277,6 +280,7 @@ inline void apply_settings(const settings_map &kv, remembered &r)
 	if (const std::string *v = find_setting(kv, SET_CARD))    r.card    = *v;
 	if (const std::string *v = find_setting(kv, SET_PORTS34)) r.fold34  = *v != "drop";
 	if (const std::string *v = find_setting(kv, SET_THIN_BENDS)) r.thin_bends = *v == "1";
+	if (const std::string *v = find_setting(kv, SET_PLAYER_RESET)) r.player_reset = *v == "1";
 	if (const std::string *v = find_setting(kv, SET_OUTPUT))  r.analog  = *v == "analog";
 	if (const std::string *v = find_setting(kv, SET_EDIT_OUT)) r.edit_out = *v;
 	const auto board_kind = [](const std::string &v) { return v == "fc" ? 1 : v == "fc16" ? 2 : v == "dls" ? 3 : v == "user" ? 4 : v == "user16" ? 5 : v == "fm16" ? 6 : v == "harm16" ? 7 : 0; };

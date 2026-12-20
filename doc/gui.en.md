@@ -130,6 +130,8 @@ Open it with `Player` on the bar at the top of the window (or `--player-window`)
 seek, step between songs and loop (issue #124). `Play MIDI file...` in the menu, files dropped on a window and `--play`
 all add to this list before playing, so whichever way a song starts it can be controlled here.
 
+* **Reset songs without an initial reset** (on by default): if the file has no GM, GM2, GS or XG reset before its
+  first sounding note, the player sends XG System On and waits 300 ms before starting the song or restoring events on a seek.
 * **The list**: `Add files...` picks any number of files (or type a path in the box below and press `Add`).
   Double-click a row to play it from the top, drag a row to reorder, `x` removes it, `Clear the list` removes all.
   The song's own name is shown when the file has one (the first track-name event `FF 03` of the first track; port
