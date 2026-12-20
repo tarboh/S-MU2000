@@ -51,6 +51,8 @@
 	"menu_fold34": "口 3・4 を A・B に重ねて鳴らす（DIN の口のとき）",
 	"menu_drop34": "口 3・4 は鳴らさない（DIN の口のとき）",
 	"menu_thin_bends": "重い MIDI を軽くする（ピッチベンドの間引き・Roland の液晶のデータ。実機とは違う鳴り方）",
+	"player_reset": "リセットの無い曲は頭でリセットする",
+	"player_reset_tip": "曲の最初の音より前に GM・GM2・GS・XG のリセットが無ければ、\n再生と頭出しの前に XG システムオンを送ります。",
 	"menu_out_title": "音の出口",
 	"menu_out_digital": "デジタル（S/PDIF。DPCM の直流も残る）",
 	"menu_out_analog": "アナログ（LINE OUT・PHONES。直流を切る）",

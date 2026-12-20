@@ -117,6 +117,8 @@ struct ui_texts {
 	const char *menu_fold34;
 	const char *menu_drop34;
 	const char *menu_thin_bends;
+	const char *player_reset;
+	const char *player_reset_tip;
 	const char *menu_out_title;
 	const char *menu_out_digital;
 	const char *menu_out_analog;

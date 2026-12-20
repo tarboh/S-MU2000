@@ -72,6 +72,8 @@ public:
 	// 実機と同じ遅れを避けたいとき用で、実機の鳴り方からは外れる
 	void set_thin_bends(bool on) { m_thin.store(on, std::memory_order_relaxed); }
 	bool thin_bends() const { return m_thin.load(std::memory_order_relaxed); }
+	void set_player_reset(bool on) { m_reset.store(on, std::memory_order_relaxed); }
+	bool player_reset() const { return m_reset.load(std::memory_order_relaxed); }
 
 	// ---- 一覧
 	std::vector<entry> list() const;
@@ -133,6 +135,7 @@ private:
 	std::atomic<int>   m_ports_used{1};
 	std::atomic<bool>  m_fold{true};
 	std::atomic<bool>  m_thin{false};
+	std::atomic<bool>  m_reset{true};
 	std::atomic<bool>  m_usb{true};
 };
 

@@ -91,8 +91,10 @@ static void persistence()
 	in.card = "prepared-card.img"; in.board_file = "voices.ini"; in.board_fc[0] = "fc.ini";
 	in.board_fc_cc = "custom mappings";
 	in.audio_in = "Microphone"; in.in[0] = "Keyboard"; in.edit_out = "Synth";
-	in.volume = 0.4f; in.ad_knob = 0.8f; in.analog = true; in.thin_bends = true; in.fold34 = false;
+	in.volume = 0.4f; in.ad_knob = 0.8f; in.analog = true; in.thin_bends = true; in.player_reset = false; in.fold34 = false;
+	require(out.player_reset, "Player reset should default to on");
 	ui::apply_settings(ui::collect_settings(in), out);
+	require(!out.player_reset, "Player reset setting was not restored");
 	ui::clear_processing_settings(out);
 	require(out.audio == ui::audio_preferences{} && out.audio_routes.empty() && !out.limiter && !out.native_fx && !out.native_engine,
 	        "--nomidi kept saved processing choices");
@@ -368,7 +370,7 @@ static void interface()
 	require(checked(ui::ID_IN_BASE) && checked(ui::ID_OUT_BASE) && checked(ui::ID_OUTMU_BASE)
 		&& checked(ui::ID_OUTMU_BASE + 1), "Quick menu does not reflect routing matrix");
 	click("Emulation");
-	for (const char *label : {"Play effects in C++", "Lighten heavy MIDI", "Play without the firmware"}) {
+	for (const char *label : {"Play effects in C++", "Lighten heavy MIDI", "Reset songs without an initial reset", "Play without the firmware"}) {
 		const auto center = items.at(label).rect.GetCenter();
 		io.AddMousePosEvent(center.x, center.y);
 		for (int i = 0; i < 45; i++) frame();
@@ -379,6 +381,8 @@ static void interface()
 	}
 	click("Play effects in C++");
 	require(command == ui::ID_NATIVE_FX, "Emulation setting did not reach controller");
+	click("Reset songs without an initial reset");
+	require(command == ui::ID_PLAYER_RESET, "Player reset setting did not reach controller");
 	click("Lighten heavy MIDI");
 	require(command == ui::ID_THIN_BENDS, "MIDI lightening setting did not reach controller");
 	click("General"); click("Language"); click("日本語");

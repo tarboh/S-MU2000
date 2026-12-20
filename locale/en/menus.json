@@ -51,6 +51,8 @@
 	"menu_fold34": "Fold ports 3+4 onto A and B (DIN ports only)",
 	"menu_drop34": "Drop ports 3+4 (DIN ports only)",
 	"menu_thin_bends": "Lighten heavy MIDI: thin pitch bends, drop Roland display data (unlike the real unit)",
+	"player_reset": "Reset songs without an initial reset",
+	"player_reset_tip": "Send XG System On before playback and seeking if the song\nhas no GM, GM2, GS or XG reset before the first note.",
 	"menu_out_title": "Sound output",
 	"menu_out_digital": "Digital (S/PDIF; keeps DPCM DC)",
 	"menu_out_analog": "Analog (LINE OUT/PHONES; cuts DC)",

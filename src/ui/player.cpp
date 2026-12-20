@@ -22,6 +22,24 @@ namespace ui {
 
 namespace {
 
+bool has_initial_reset(const std::vector<smf::event> &events)
+{
+	for (const auto &e : events) {
+		const auto &m = e.bytes;
+		if (m.size() == 3 && (m[0] & 0xf0) == 0x90 && m[2]) break;
+		if (m.size() < 6 || m.front() != 0xf0 || m.back() != 0xf7) continue;
+		if (m.size() == 6 && m[1] == 0x7e && m[3] == 9 && (m[4] == 1 || m[4] == 3))
+			return true; // GM / GM2
+		if (m.size() == 11 && m[1] == 0x41 && m[3] == 0x42 && m[4] == 0x12 &&
+		    m[5] == 0x40 && m[6] == 0 && m[7] == 0x7f && m[8] == 0 && m[9] == 0x41)
+			return true; // GS
+		if (m.size() == 9 && m[1] == 0x43 && (m[2] & 0xf0) == 0x10 && m[3] == 0x4c &&
+		    m[4] == 0 && m[5] == 0 && (m[6] == 0x7e || m[6] == 0x7f) && m[7] == 0)
+			return true; // XG System On / All Parameter Reset
+	}
+	return false;
+}
+
 // 鳴りっぱなしを消す。口 A と口 B の 16 チャンネルぶん
 void all_off(bridge &br)
 {
@@ -385,6 +403,16 @@ void player::run(bridge &br)
 		m_len.store(ok ? events.back().time : 0.0, std::memory_order_relaxed);
 		m_pos.store(0.0, std::memory_order_relaxed);
 		m_seek.store(-1.0);
+		const bool needs_reset = ok && !has_initial_reset(events);
+		auto reset_if_needed = [&] {
+			if (needs_reset && player_reset()) {
+				static constexpr u8 xg_on[] = { 0xf0, 0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7 };
+				m_state.store(int(state::chasing), std::memory_order_relaxed);
+				br.send(xg_on, sizeof(xg_on));
+				wait(0.300);   // Allow the native engine to finish rebuilding effects.
+			}
+		};
+		reset_if_needed();
 		m_state.store(int(state::playing), std::memory_order_relaxed);
 
 		// ---- 流す
@@ -403,7 +431,11 @@ void player::run(bridge &br)
 			// 頭出し: 鳴っている音を止め、行き先までの設定を追いかけてから続きを流す
 			const double to_sec = m_seek.exchange(-1.0);
 			if (to_sec >= 0.0) {
+				m_state.store(int(state::chasing), std::memory_order_relaxed);
 				all_off(br);
+				reset_if_needed();
+				if (quit() || m_jump.load() >= 0 || m_step.load() != 0)
+					continue;
 				const double target = std::min(to_sec, events.back().time);
 				const bool fold = m_fold.load(std::memory_order_relaxed), usb = m_usb.load(std::memory_order_relaxed);
 				size_t bytes = 0;
@@ -416,7 +448,6 @@ void player::run(bridge &br)
 				pos = target;
 				m_pos.store(pos, std::memory_order_relaxed);
 				// 音源が読み終えるまで待つ（待たずに続きを流すと、続きの音符が設定の後ろに並んで遅れる）
-				m_state.store(int(state::chasing), std::memory_order_relaxed);
 				wait(double(bytes) / (usb ? 10000.0 : 3125.0) + 0.05);
 				m_state.store(int(m_paused.load() ? state::paused : state::playing), std::memory_order_relaxed);
 				thinner = bend_thinner();

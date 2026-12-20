@@ -26,6 +26,7 @@ struct settings_state {
 	std::string input, error;
 	bool ready = false, busy = false, connected = false;
 	bool analog = false, limiter = false, native_fx = false, native_engine = false, thin_bends = false;
+	bool player_reset = true;
 	float gain = 1;
 };
 
@@ -258,6 +259,9 @@ private:
 		bool thin = m_state.thin_bends;
 		if (ImGui::Checkbox(UI_TEXT(settings_thin_bends, "Lighten heavy MIDI"), &thin)) m_actions.command(ID_THIN_BENDS);
 		ImGui::SetItemTooltip("%s", UI_TEXT(settings_thin_bends_tip, "During MIDI-file playback, reduces pitch-bend updates\nand skips Roland display data."));
+		bool reset = m_state.player_reset;
+		if (ImGui::Checkbox(UI_TEXT(player_reset, "Reset songs without an initial reset"), &reset)) m_actions.command(ID_PLAYER_RESET);
+		ImGui::SetItemTooltip("%s", UI_TEXT(player_reset_tip, "Send XG System On before playback and seeking if the song\nhas no GM, GM2, GS or XG reset before the first note."));
 		bool engine = m_state.native_engine;
 		if (ImGui::Checkbox(UI_TEXT(settings_native_engine, "Play without the firmware"), &engine)) m_actions.command(ID_NATIVE_ENGINE);
 		ImGui::SetItemTooltip("%s", UI_TEXT(settings_native_engine_tip, "Handles MIDI and notes in C++ to reduce CPU use.\nSound and feature support may differ from firmware playback."));

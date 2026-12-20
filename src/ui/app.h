@@ -586,6 +586,7 @@ public:
 		r.ad_knob   = br.ad_knob();
 		r.fold34    = play.fold_extra_ports();
 		r.thin_bends = play.thin_bends();
+		r.player_reset = play.player_reset();
 		r.analog    = eng && eng->analog.load();
 		r.edit_out  = edit_out_name;
 		// the imaginary plug-in board stays plugged in, like a real one
@@ -1191,6 +1192,7 @@ public:
 		s.native_fx = eng->native_fx.load();
 		s.native_engine = eng->native_engine.load();
 		s.thin_bends = play.thin_bends();
+		s.player_reset = play.player_reset();
 	}
 
 	void wire_settings_actions()
@@ -1303,6 +1305,7 @@ public:
 		s.play_name = play.name();
 		s.fold34 = play.fold_extra_ports();
 		s.thin_bends = play.thin_bends();
+		s.player_reset = play.player_reset();
 		s.ready = audio_ready.load() && !audio_job.busy() && !midi_job.busy() && eng && state && state->load() == 1;
 		s.native_fx = eng && eng->native_fx.load();
 		s.native_engine = eng && eng->native_engine.load();
@@ -1340,6 +1343,10 @@ public:
 		else if (id == ID_PORTS34_FOLD)                               set_fold34(true);
 		else if (id == ID_PORTS34_DROP)                               set_fold34(false);
 		else if (id == ID_THIN_BENDS)                                 toggle_thin_bends();
+		else if (id == ID_PLAYER_RESET) {
+			play.set_player_reset(!play.player_reset());
+			save_settings();
+		}
 		else if (id == ID_NATIVE_FX)                                  toggle_fx();
 		else if (id == ID_NATIVE_ENGINE)                              toggle_engine();
 		else if (id == ID_FACTORY)                                    do_factory_reset();
@@ -1476,6 +1483,7 @@ public:
 				std::printf(CLI_T("Sound output: analogue (DC removed)\n", "音の出口: アナログ（直流を切る）\n"));
 			play.set_fold_extra_ports(r.fold34);
 			play.set_thin_bends(r.thin_bends);
+			play.set_player_reset(r.player_reset);
 			// The imaginary plug-in board goes in before the firmware boots, so
 			// that its "Checking PLG" finds it (the boot then skips the snapshot)
 			if (eng && !r.board_dls.empty()) {
