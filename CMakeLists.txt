@@ -134,6 +134,9 @@ endforeach()
 # Regression suite entry point: ctest runs what `make test` runs without ROMs.
 enable_testing()
 add_test(NAME verify COMMAND verify)
+add_executable(lcdfont_table_test tools/test_lcdfont_table.cpp)
+target_link_libraries(lcdfont_table_test PRIVATE smu2000_core)
+add_test(NAME lcdfont_table COMMAND lcdfont_table_test ${CMAKE_CURRENT_SOURCE_DIR}/art/lcdfont.txt)
 
 # Shared building blocks for the plug-in targets on every desktop platform
 # (the Makefile names them VST3_SDK_SRCS / IMGUI_CORE too).

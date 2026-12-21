@@ -1457,6 +1457,16 @@ $(BUILD)/midi_routing_test$(EXE): tools/test_midi_routing.cpp src/ui/midi_router
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -o $@ $< $(LDFLAGS)
 
+# The compiled-in LCD glyph table must match art/lcdfont.txt (needs no ROM).
+$(BUILD)/lcdfont_table_test$(EXE): tools/test_lcdfont_table.cpp src/lcdfont.h src/lcdfont_table.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -o $@ $< $(LDFLAGS)
+
+.PHONY: check-lcdfont-table
+check-lcdfont-table: $(BUILD)/lcdfont_table_test$(EXE)
+	$(PYTHON) tools/gen_lcdfont_table.py --check
+	$(WINE) $(BUILD)/lcdfont_table_test$(EXE) art/lcdfont.txt
+
 .PHONY: check-settings
 check-settings: $(BUILD)/settings_test$(EXE) $(BUILD)/midi_routing_test$(EXE)
 	$(WINE) $(BUILD)/settings_test$(EXE)

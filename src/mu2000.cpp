@@ -5,6 +5,7 @@
 #include "compat/cli_text.h"
 #include "mu2000.h"
 #include "lcdfont.h"
+#include "lcdfont_table.h"
 #include "roms_dir.h"
 
 #if defined(__SSE2__) || defined(_M_X64) || defined(__x86_64__)
@@ -616,11 +617,27 @@ void mu2000::led_blink(u64 at)
 }
 
 
+// 字形 ROM が見つからないときの代わり。空の 4KB に、`art/lcdfont.txt` の手描きの字
+// （src/lcdfont_table.h に埋め込んである。0x10-0x7f）を置いて使う。これが無いと LCD が
+// 真っ白のまま鳴り続ける。set_lcd_font() を通るので、レベルメータなど足りない字は
+// fill_missing_glyphs() が足し、ディスクに `art/lcdfont.txt` があればそちらが上から被さる
+void mu2000::use_builtin_lcd_font()
+{
+	auto rom = std::make_shared<std::vector<u8>>(0x1000, u8(0));
+	for (const auto &g : smu2000::lcdfont::BUILTIN_GLYPHS)
+		for (int y = 0; y < 8; y++)
+			(*rom)[size_t(g.code) * 16 + size_t(y)] = g.row[y];
+	set_lcd_font(std::move(rom));
+}
+
 bool mu2000::load_lcd_font(const std::string &path)
 {
 	auto rom = std::make_shared<std::vector<u8>>();
 	if (!read_file(path, *rom, 0x1000)) {
 		m_error = CLI_T("Cannot read the LCD font (not 4KB, or not found): ", "LCD の字を読めない（4KB でないか、見つからない）: ") + smu2000::ansi_to_utf8(path);
+		// 先に読めた字形があればそれを残し、無いときだけ内蔵の字にする
+		if (!m_lcd_font)
+			use_builtin_lcd_font();
 		return false;
 	}
 	set_lcd_font(std::move(rom));
