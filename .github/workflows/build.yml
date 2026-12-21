@@ -29,6 +29,7 @@ jobs:
       - run: make check-audio-input
       - run: make check-fx
       - run: make check-settings
+      - run: make check-lcdfont-table
       - run: python3 tools/check_texts.py
       - run: make test
 
@@ -70,6 +71,7 @@ jobs:
           export LD_LIBRARY_PATH="$HOME/sdl3/lib:$HOME/sdl3/lib/x86_64-linux-gnu"
           make -j$(nproc) all
       - run: make check-settings
+      - run: make check-lcdfont-table
       - run: python3 tools/check_texts.py
       - run: |
           export PKG_CONFIG_PATH="$HOME/sdl3/lib/pkgconfig:$HOME/sdl3/lib/x86_64-linux-gnu/pkgconfig"
@@ -109,6 +111,7 @@ jobs:
           build/vst3probe.exe build/S-MU2000.vst3/Contents/x86_64-win/S-MU2000.vst3 --load
           build/clapprobe.exe build/S-MU2000.clap --load
       - run: make check-settings
+      - run: make check-lcdfont-table
       - run: python3 tools/check_texts.py
       - run: make test
 
