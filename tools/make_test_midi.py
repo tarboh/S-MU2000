@@ -1277,6 +1277,55 @@ def case_drumcc():
     return [track(seq(ev))], t + 1.5
 
 
+def case_gsbright():
+    """**GS モードの明るさ（CC74）は旋律も曲がった線**（6.244）。
+    native は旋律だけ XG の直線（16 × 差）を使っていて、中央の近くで 2 倍効いていた。
+
+    * GS: SynBrass1 を共振を深くして（CC71 110）1 秒ずつ押さえる。直す前の
+      native はここの波形の相関が 69% まで落ちる（下限は 80%）
+    * GS: ピアノ・ノコギリ波・ベースを CC74 の 8 段で。直線と曲線の差が
+      大きい 46・82 の両側と、端を入れる
+    * GS: 押さえたまま CC74 を振る
+    * SynBrass1（62）: 要素の切る高さが 0x800 の下駄より下にある。明るさを
+      足してから丸めるので、上げても閉じたままの所がある。XG でも同じ"""
+    ev = head()
+    t = 2.0
+    for gs in (True, False):
+        if gs:
+            ev.append((t, sysex([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7])))
+        else:
+            ev.append((t, sysex([0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7])))
+        t += 0.6
+        if gs:
+            ev += [(t, bytes([0xc0, 62])), (t, bytes([0xb0, 71, 110]))]
+            t += 0.1
+            for bri in (46, 20, 82, 46, 20):
+                ev.append((t, bytes([0xb0, 74, bri])))
+                ev += note(0, 40, 100, t + 0.03, 0.95)
+                t += 1.15
+            ev += [(t, bytes([0xb0, 71, 64])), (t, bytes([0xb0, 74, 64]))]
+            t += 0.1
+        for prog in ((0, 81, 38, 62) if gs else (62,)):
+            ev.append((t, bytes([0xc0, prog])))
+            t += 0.1
+            for bri in (0, 30, 45, 46, 56, 72, 83, 127):
+                ev.append((t, bytes([0xb0, 74, bri])))
+                ev += note(0, 60, 100, t + 0.03, 0.1)
+                t += 0.2
+            ev.append((t, bytes([0xb0, 74, 64])))
+            t += 0.1
+        if gs:
+            ev.append((t, bytes([0xc0, 81])))
+            t += 0.1
+            ev += note(0, 48, 100, t, 1.0)
+            for i in range(9):
+                ev.append((t + 0.1 + i * 0.1, bytes([0xb0, 74, 64 + (i if i < 5 else i - 9) * 12])))
+            t += 1.4
+            ev.append((t, bytes([0xb0, 74, 64])))
+            t += 0.1
+    return [track(seq(ev))], t + 1.0
+
+
 def case_pedretrig():
     """**ダンパーを踏んだまま同じ鍵を繰り返す**。6.138 で「離しは 1 回ぶん
     だけ」にしたので、ダンパー（押さえたまま待たせる）とソステヌートとの
@@ -1997,6 +2046,7 @@ CASES = {
     "gsbank": case_gsbank,
     "gsdrum": case_gsdrum,
     "drumcc": case_drumcc,
+    "gsbright": case_gsbright,
     "edges":   case_edges,
     "fxchange": case_fxchange,
     "dialloop": case_dialloop,

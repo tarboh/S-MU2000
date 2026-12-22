@@ -1170,10 +1170,13 @@ public:
 	int bri_knob(int part) const
 	{ return m_cc[part].bri >= 0 ? m_cc[part].bri
 	       : (m_ram ? int(m_ram[ram::part_base(part) + 0x18]) : 64); }
+	// 明るさのつまみ → 切る高さのずれ。**GS モードは旋律もドラムも曲がった線**（6.243・6.244）
+	int bri_shift(int cc) const
+	{ return gs_voices() ? nv::gs_bright_shift(cc) : nv::bright_shift(cc); }
 	// **ドラムの打の切る高さ・共振にも、パートの明るさと共振が効く**（6.243）。
 	// firmware と鳴らし比べた式（Standard Kit）:
 	//
-	//   切る高さ = clamp(表[rec[11] ずらし] + 16 × (明るさ - 64), 0, 0x7ff)（GS は別の線）
+	//   切る高さ = clamp(表[rec[11] ずらし] + 16 × (明るさ - 64), 1, 0x7ff)（GS は別の線）
 	//   共振     = 上げたとき max(打の共振, (共振 - 64) / 2)
 	//              下げたとき max(0, 打の共振 + (共振 - 64) / 2)
 	//
@@ -1188,11 +1191,8 @@ public:
 		lv = r > 64 ? std::max(lv, k) : std::max(0, lv + k);
 		int c0 = int(nv::rd16(m_rom, nv::CUTOFF_TAB
 		                      + u32(nv::drum_cut_idx(rec, drum_live(part, note, 0x0b))) * 2) & 0x7ff);
-		// GS は線が違い、下は 1 で止まる（鍵 36 を 0x7d まで下げて CC74 0 で 1）
-		if (gs_voices())
-			c0 = std::clamp(c0 + nv::gs_bright_shift(bri_knob(part)), 1, 0x7ff);
-		else
-			c0 = std::clamp(c0 + nv::bright_shift(bri_knob(part)), 0, 0x7ff);
+		// 下は 1 で止まる（GS の鍵 36 を 0x7d まで下げて CC74 0 で 1。旋律と同じ止め方）
+		c0 = nv::cutoff_close(0x800 + c0 + bri_shift(bri_knob(part)));
 		if (lv < 4 && c0 > nv::CUTOFF_MAX)
 			c0 = nv::CUTOFF_MAX;
 		cut = u16(0x1000 | u16(c0));
@@ -1998,38 +1998,30 @@ private:
 		const int add = s.lcut + assign_cut(s.part, s.keynote);
 		if (s.cal && !nv::cut_exact())
 			return cutoff_reg(base, *s.cal, s.part, s.elem, s.keynote, add);
-		return cut_plain(base, s.part, s.elem, s.fvel, add);
+		// 式の道では、包絡線の今の値から**下駄より下も丸めずに**足し直す（6.244）
+		if (nv::cut_exact() && fenv_on())
+			return cut_plain(nv::cutoff_sum(m_rom, s.elem, s.keynote, s.facc),
+			                 s.part, s.elem, s.fvel, add);
+		return cut_plain(0x800 + int(base & 0x7ff), s.part, s.elem, s.fvel, add);
 	}
 
 	// 式で出した `0x00` に、明るさ（CC71）だけを足す
 	// **明るさのつまみは頭打ちの前に効く**（6.167）。`base` は頭打ちを
-	// 掛けていない値を渡すこと
-	u16 cut_plain(u16 base, int part, const u8 *elem, int vel,
+	// 掛けていない値（`nv::cutoff_sum`。0x800 の下駄つき）を渡すこと
+	u16 cut_plain(int base, int part, const u8 *elem, int vel,
 	              int lfo = 0) const
 	{
 		const int now = m_cc[part].bri;
-		int v = int(base & 0xfff);
+		int v = base;
 		if (now >= 0 && now != 64)
-			v += nv::bright_shift(now);
-		// **頭は 0x7ff**（6.212）。実機は0x800 の下騄を履いたまま
-		// 0xfff で止めるので、こちらでは0x7ff で止めるのと同じ。
-		// 0xfff で止めていたので、明るさを上げて共振も深いと（`cutoff_cap` が
-		// 通らない）`0xa3f` のような 12 ビットの値を書いて、音が丸ごと壊れていた
-		v = v < 0 ? 0 : (v > 0x7ff ? 0x7ff : v);
-		// **LFO の揺れはここ**（6.189）。実機（0x127E82）も
-		// 鍵の追従を足して頭打ちしたあと、頭打ちの前に足す。
-		//
-		// **頭は 0x7ff**。実機は 0x800 の下駄を履いたまま
-		// 0xfff で止めてから `& 0x7ff` で面だけ取るので、
-		// こちらでは 0x7ff で止めるのと同じ。これをしないと
-		// TubulBel（もう 0x7ff）で 0x802 を書いてしまい、
-		// 上の面が変わって音が丸ごと壊れた。
-		// 下は 1（実機は 0x800 以下になると 1 にする）
-		if (lfo) {
-			v += lfo;
-			v = v <= 0 ? 1 : (v > 0x7ff ? 0x7ff : v);
-		}
-		return nv::cutoff_cap(u16((base & 0xf000) | u16(v)), elem, vel,
+			v += bri_shift(now);
+		// 実機（0x127E76-0x127EA0）の順のとおり。明るさを足して 0xfff で止め、
+		// **LFO の揺れ**（6.189）を足し、0x800 以下なら 1、0xfff で頭打ちにして
+		// 下 11bit を取る。下駄を先に外すと TubulBel（もう 0x7ff）で 0x802 を書いて
+		// 音が丸ごと壊れる（6.212）。下駄より下は LFO を足し終えるまで丸めない（6.244）
+		v = v > 0xfff ? 0xfff : v;
+		v = nv::cutoff_close(v + lfo);
+		return nv::cutoff_cap(u16(0x1000 | u16(v)), elem, vel,
 		                      res_knob(part));
 	}
 
@@ -2301,7 +2293,7 @@ private:
 			return base;
 		int v = int(base & 0xfff) + d + lfo;
 		if (now >= 0)
-			v += nv::bright_shift(now) - nv::bright_shift(c.cal_bri);
+			v += bri_shift(now) - bri_shift(c.cal_bri);
 		v = v < 0 ? 0 : (v > nv::CUTOFF_MAX ? nv::CUTOFF_MAX : v);
 		return u16((base & 0xf000) | u16(v));
 	}
@@ -3395,9 +3387,9 @@ public:
 				// 明るさ（CC71）だけを、写し取りとの差ではなくそのまま足す
 				sr.set(0x00, nv::cut_exact()
 				             // **鍵の曲線は押した鍵で**（6.172）
-				             ? cut_plain(nv::cutoff_keyon(m_rom, el, knote, pvel, false,
-				                                          m_cc[part].atk,
-				                                          nv::soft_vel(pvel, pc.soft)),
+				             ? cut_plain(nv::cutoff_sum(m_rom, el, knote,
+				                                        nv::fenv_init(m_rom, el, nv::soft_vel(pvel, pc.soft),
+				                                                      m_cc[part].atk, knote)),
 				                         part, el, pvel,
 				                         assign_cut(part, note))
 				             : cutoff_reg(su.cut, *c, part, el, knote,

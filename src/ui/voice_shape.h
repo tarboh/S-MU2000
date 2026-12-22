@@ -468,18 +468,16 @@ struct filter_line {
 	bool hpf = false;             // 第 2 段がハイパスで効いているか
 };
 
-// 鍵を押した瞬間のフィルタのレジスタ（native_driver の cut_plain・reso・filter2_reg と同じ）
-inline void filter_regs(const u8 *rom, const u8 *el, const u8 *part, u16 out[5])
+// 鍵を押した瞬間のフィルタのレジスタ（native_driver の cut_plain・reso・filter2_reg と同じ）。
+// gs は GS モードか（明るさの線が違う）
+inline void filter_regs(const u8 *rom, const u8 *el, const u8 *part, bool gs, u16 out[5])
 {
 	namespace nv = xg::nv;
 	const nv::slot_regs sr = nv::build_note(rom, el, NOTE, 0, nullptr, nv::defaults(), 0, VEL, part[0x1a], part[0x1b],
 	                                        64, 64, -1, NOTE, false, part[0x62], part[0x63]);
-	const u16 base = nv::cutoff_keyon(rom, el, NOTE, VEL, false, part[0x1a]);
-	int v = int(base & 0xfff);
-	if (part[0x18] != 64)
-		v += nv::bright_shift(part[0x18]);
-	v = std::clamp(v, 0, 0x7ff);
-	out[0] = nv::cutoff_cap(u16((base & 0xf000) | u16(v)), el, VEL, part[0x19]);
+	const int sum = nv::cutoff_sum(rom, el, NOTE, nv::fenv_init(rom, el, VEL, part[0x1a], NOTE))
+	              + (gs ? nv::gs_bright_shift(part[0x18]) : nv::bright_shift(part[0x18]));
+	out[0] = nv::cutoff_cap(u16(0x1000 | u16(nv::cutoff_close(sum))), el, VEL, part[0x19]);
 	out[1] = 0xffff;
 	out[2] = nv::filter2_reg(el[82], part[xg::ram::PART_HPF_RAM]);
 	out[3] = sr.v[0x03];
@@ -536,7 +534,7 @@ inline std::vector<float> log_hz(int n)
 	return hz;
 }
 
-inline std::vector<filter_line> filter_lines(const u8 *rom, u32 rec, const u8 *part, int points = 96)
+inline std::vector<filter_line> filter_lines(const u8 *rom, u32 rec, const u8 *part, bool gs, int points = 96)
 {
 	namespace nv = xg::nv;
 	std::vector<filter_line> out;
@@ -548,7 +546,7 @@ inline std::vector<filter_line> filter_lines(const u8 *rom, u32 rec, const u8 *p
 		const u8 *el = nv::element(rom, rec, e);
 		filter_line line;
 		line.active = nv::element_active(el, NOTE, VEL);
-		filter_regs(rom, el, part, line.regs);
+		filter_regs(rom, el, part, gs, line.regs);
 		line.hpf = (line.regs[2] & 0x7ff) != 0;
 		line.pts = filter_response(line.regs, hz);
 		out.push_back(std::move(line));
@@ -612,7 +610,7 @@ struct drum_line {
 // part はパートの塊（xg_snapshot::parts の 1 つ）。SFX の打（波形の埋まっていない記録）は、
 // 実機と同じく旋律の音色記録の要素に打の値を足して組む（nv::sfx_setup_apply。鍵 64 で組むが、
 // 絵の式は鍵 60・強さ 100 の決め打ちなので、鍵で動く分はわずかにずれる）
-inline drum_line drum_shape(const u8 *rom, int kit, int key, const u8 *vals, const u8 *part, int points = 160)
+inline drum_line drum_shape(const u8 *rom, int kit, int key, const u8 *vals, const u8 *part, bool gs, int points = 160)
 {
 	namespace nv = xg::nv;
 	drum_line out;
@@ -635,7 +633,7 @@ inline drum_line drum_shape(const u8 *rom, int kit, int key, const u8 *vals, con
 		std::memcpy(e, el, sizeof(e));
 		nv::sfx_setup_apply(e, vals[11], vals[12], vals[13], vals[14], vals[15]);
 		u16 regs[5];
-		filter_regs(rom, e, part, regs);
+		filter_regs(rom, e, part, gs, regs);
 		regs[2] = nv::filter2_reg(e[82], part_hpf + int(vals[20]) - 64);
 		out.hpf = (regs[2] & 0x7ff) != 0;
 		const std::vector<float> hz = log_hz(points);
