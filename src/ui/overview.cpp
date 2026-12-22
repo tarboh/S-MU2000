@@ -228,6 +228,7 @@ struct voice_ctx {
 	const u8 *rom = nullptr;
 	u32 rec = 0;
 	u8 blk[XG_PART_COPY] = {};
+	bool gs = false;              // GS モードか（明るさの線が違う）
 };
 
 static bool voice_of(int part, voice_ctx &v)
@@ -239,6 +240,7 @@ static bool voice_of(int part, voice_ctx &v)
 	if (!v.rec)
 		return false;
 	std::memcpy(v.blk, ram->parts[part], sizeof(v.blk));
+	v.gs = ram->voice_mode == 0;
 	return true;
 }
 
@@ -1101,7 +1103,7 @@ void overview::filter_small(int part, xg::model &m, bridge &br, float w, float h
 			v.blk[0x18] = u8(vc); v.blk[0x19] = u8(vq);
 			if (known_h)
 				v.blk[xg::ram::PART_HPF_RAM] = u8(vh);
-			const std::vector<shape::filter_line> ls = shape::filter_lines(v.rom, v.rec, v.blk);
+			const std::vector<shape::filter_line> ls = shape::filter_lines(v.rom, v.rec, v.blk, v.gs);
 			if (!ls.empty()) {
 				const shape::filter_line &L = lead_line(ls);
 				float peak = -1e9f, peak_hz = 20.0f;
@@ -2208,7 +2210,7 @@ void overview::filter_cell(int part, xg::model &m, bridge &br, float w, float h,
 		if (have[4]) v.blk[xg::ram::PART_EQ_LFREQ] = u8(vals[4]);
 		if (have[5]) v.blk[xg::ram::PART_EQ_HGAIN] = u8(vals[5]);
 		if (have[6]) v.blk[xg::ram::PART_EQ_HFREQ] = u8(vals[6]);
-		const std::vector<shape::filter_line> ls = shape::filter_lines(v.rom, v.rec, v.blk, 160);
+		const std::vector<shape::filter_line> ls = shape::filter_lines(v.rom, v.rec, v.blk, v.gs, 160);
 		if (!ls.empty()) {
 			const shape::filter_line &L = lead_line(ls);
 			std::vector<float> hz;
@@ -2663,7 +2665,7 @@ void overview::drum_filter_cell(int part, int set, int key, const xg_snapshot &r
 
 	const xg::voice_rom *vr = voices();
 	const shape::drum_line L = shape::drum_shape(vr ? vr->data() : nullptr, ram.kit[part], key, all,
-	                                             ram.parts[part]);
+	                                             ram.parts[part], ram.voice_mode == 0);
 	if (L.ok) {
 		std::vector<ImVec2> fpts, epts, tpts;
 		for (size_t i = 0; i < L.filter.size(); i++) {
@@ -2780,7 +2782,7 @@ void overview::drum_env_cell(int part, int set, int key, const xg_snapshot &ram,
 
 	const xg::voice_rom *vr = voices();
 	const shape::drum_line L = shape::drum_shape(vr ? vr->data() : nullptr, ram.kit[part], key, all,
-	                                             ram.parts[part]);
+	                                             ram.parts[part], ram.voice_mode == 0);
 	if (L.ok && !L.amp.pts.empty()) {
 		const shape::amp_line &A = L.amp;
 		float t_end = std::max(50.0f, A.pts.back().ms);
@@ -2882,7 +2884,7 @@ void overview::drum_mix_cell(int part, int set, int key, const xg_snapshot &ram,
 	{
 		const xg::voice_rom *vr = voices();
 		const shape::drum_line L = shape::drum_shape(vr ? vr->data() : nullptr, ram.kit[part], key, all,
-		                                             ram.parts[part]);
+		                                             ram.parts[part], ram.voice_mode == 0);
 		char s[96];
 		std::snprintf(s, sizeof(s), UI_TEXT(ps_drum_pitch_fmt, "Pitch %+.2f semitones"), (L.ok ? L.cents : 0.0f) / 100.0f);
 		dl->AddText(ImGui::GetFont(), line, ImVec2(mz.pos.x + mz.pad + 2.0f, top), IM_COL32(255, 170, 130, 255), s);

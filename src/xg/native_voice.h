@@ -426,7 +426,7 @@ inline int pan_att(const u8 *rom, int x)
 // 実測（`nativeplay --ccfilter`）は **16 × (値 - 64)** でまっすぐ動き、1984 で頭打ち
 constexpr int CUTOFF_MAX = 1984;
 inline int bright_shift(int cc) { return 16 * (cc - 64); }
-// **GS モードのドラムの明るさは曲がった線**（6.243）。差 d = 値 - 64 が
+// **GS モードの明るさは、旋律もドラムも曲がった線**（6.243・6.244）。差 d = 値 - 64 が
 // ±18 までは 8 × d、その先は (|d| - 12) × 64 / 3（4 捨 5 入）。
 // firmware で鍵 36 を CC74 0-127 の 128 段すべて打って合わせた。
 // 18 と 19 の境は大きいほうを取るのではなく、切り替わる（45 は -149、46 は -144）
@@ -1762,22 +1762,33 @@ inline bool cut_exact()
 	return on;
 }
 
+// **切る高さの足し算の途中**（0x800 の下駄を履いたまま。`0x12ACC4`-`0x127E22`）。
+// 明るさ（CC74）を足す前の値で、下駄より下（負も）のまま返す。
+// ここで閉じ切りの 1 に丸めると、明るさで持ち上げたときに実機より明るくなる（6.244）
+inline int cutoff_sum(const u8 *rom, const u8 *elem, int note, int facc)
+{
+	int cut = int(rd16(rom, CUTOFF_TAB + u32(elem[37]) * 2))
+	        + cutoff_key_curve(rom, elem, note);
+	cut = cut < 0 ? 0 : (cut > 0xfff ? 0xfff : cut);
+	cut += facc >> 2;
+	return cut > 0xfff ? 0xfff : cut;
+}
+
+// 足し終えた値 → レジスタの下 11bit。**0x800 は下駄**。実機（`0x127E88`）は
+// 「0x800 以下なら 1」＝閉じ切りにしてから 0xFFF で頭打ちにし、下 11bit を取る。
+// SynBrass1 は表 0x6d4 に鍵の追従 +96、包絡線 -224 で 0x654 ＝ 下駄より下なので、実機は 1 を書く
+inline int cutoff_close(int cut)
+{
+	return cut <= 0x800 ? 1 : ((cut > 0xfff ? 0xfff : cut) & 0x7ff);
+}
+
 // `cap` を false にすると、**共振が浅いときの頭打ち（0x7C0）を掛けない**
 // 値を返す。明るさのつまみ（CC74）は**頭打ちの前**に効くので、
 // つまみを下げる曲では素の値から引かないと 7 ずれる（6.167）
 inline u16 cutoff_of(const u8 *rom, const u8 *elem, int note, int vel, int facc,
                      bool cap = true)
 {
-	int cut = int(rd16(rom, CUTOFF_TAB + u32(elem[37]) * 2))
-	        + cutoff_key_curve(rom, elem, note);
-	cut = cut < 0 ? 0 : (cut > 0xfff ? 0xfff : cut);
-	cut += facc >> 2;
-	// **0x800 は下駄**。実機（`0x127E84`）は「0x800 以下なら 1」＝閉じ切りに
-	// してから 0xFFF で頭打ちにし、下 11bit を取る。SynBrass1 は表 0x6d4 に
-	// 鍵の追従 +96、包絡線 -224 で 0x654 ＝ 下駄より下なので、実機は 1 を書く
-	if (cut <= 0x800) cut = 1;
-	if (cut > 0xfff) cut = 0xfff;
-	cut &= 0x7ff;
+	int cut = cutoff_close(cutoff_sum(rom, elem, note, facc));
 	// そのうえで `0x12E79C` が「**共振が 4 未満なら 0x7C0 で頭打ち**」を掛ける
 	// （EPiano1 は強さ 100 で共振 0 → 0x7C0、強さ 127 で共振 4 → 0x7FF）
 	if (cap && reso_level(elem, vel) < 4 && cut > CUTOFF_MAX)
