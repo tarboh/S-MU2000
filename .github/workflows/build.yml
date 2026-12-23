@@ -1,4 +1,5 @@
-# Build every target on every platform, on each commit.
+# Build every target on every platform, for each pull request and each
+# commit on main.
 #
 # ROMs are local-only and never committed, so the audio tests skip
 # themselves here (run_tests.py says so out loud); what CI does check on
@@ -11,7 +12,14 @@ name: build
 permissions:
   contents: read
 
-on: [push, pull_request]
+# A branch with an open pull request would otherwise build twice, once for the
+# push and once for the pull request. Start it by hand (workflow_dispatch) to
+# check a branch that has no pull request yet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 
 jobs:
   macos:

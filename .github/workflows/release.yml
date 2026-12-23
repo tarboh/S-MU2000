@@ -1,7 +1,7 @@
 # Rolling "continuous" binaries (see doc/release-builds.md).
 #
 # Publishes ONE prerelease on tag `continuous`, overwritten on a schedule
-# (every 10h) + manual dispatch. Per-push validation stays in build.yml;
+# (every 10h) + manual dispatch. Per-change validation stays in build.yml;
 # this workflow only publishes. AUv3 is excluded (needs baked ROMs).
 # Linux ships a tarball (bin/ + plugins/) plus a gui AppImage.
 #

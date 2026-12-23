@@ -7,7 +7,7 @@ One `continuous` prerelease, overwritten on a schedule. Versioned releases stay 
 
 - **One `continuous` release, not per-push.** The repo does ~10-100 commits/day. Per-push
   releases would spam tags, confuse users ("which of 13 today's builds?"), and burn Actions
-  minutes. `build.yml` still validates every push; only publishing is scheduled.
+  minutes. `build.yml` still validates every pull request and every push to main; only publishing is scheduled.
 - **Schedule: about every 10h + manual.** `cron: 41 0,10,20 * * *` (~2-3 builds/day). It runs
   at :41 rather than on the hour, because GitHub delays top-of-the-hour schedules by hours
   and sometimes drops them (in late 2026 a whole day passed with no scheduled run)
