@@ -1176,6 +1176,26 @@ def case_relwait():
     return [track(seq(ev))], 12.5
 
 
+def case_delaygrid():
+    """**遅れて鳴る要素は 2.5ms の刻みの上で鳴る**（6.245）。2 つ目の層の遅れが
+    弾いた時刻によって 2.5ms の幅で変わる。native は決まった遅れで鳴らしていて、
+    層の重なり方が 1 打ごとに違うところが出ていなかった。
+
+    * Slap Bass 2（37）と Synth Strings 1（50）を、刻みに対して少しずつ
+      ずらした時刻で 14 回ずつ。firmware はマスタのスロットを使い切ると
+      スレーブで鳴らし、そこは時刻の決まりが違うので、合わせて 64 声までにする"""
+    ev = head()
+    t = 2.0
+    for prog in (37, 50):
+        ev.append((t, bytes([0xc0, prog])))
+        t += 0.1
+        for _ in range(14):
+            ev += note(0, 60, 100, t, 0.3)
+            t += 0.4021
+        t += 0.4
+    return [track(seq(ev))], t + 1.0
+
+
 def case_gsbank():
     """**GS モードのバンク 127・126 は MT-32・CM-64 の音色**（issue #231）。XG では
     キットのバンクだが、GS（TG300B）モードでは firmware は音色の組として引き、キットは
@@ -2043,6 +2063,7 @@ CASES = {
     "retrig":  case_retrig,
     "pedretrig": case_pedretrig,
     "relwait": case_relwait,
+    "delaygrid": case_delaygrid,
     "gsbank": case_gsbank,
     "gsdrum": case_gsdrum,
     "drumcc": case_drumcc,

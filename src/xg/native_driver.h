@@ -293,6 +293,8 @@ public:
 		m_traj_next = 0;
 		m_pend.clear();
 		m_busy = 0;
+		m_burst = 0;
+		m_busy_prev = 0;
 		m_bend_due.fill(0);
 		m_bend_next = ~u64(0);
 		m_age = 0;
@@ -497,6 +499,98 @@ public:
 		return base >= x ? base : base + FENV_TICK;
 	}
 
+	// ---- 遅れて鳴る要素（byte72。doc/native-engine.md の 6.245）
+	//
+	// firmware は要素のレジスタを書き始める前に数（ROM の表の値）を置き、
+	// 2.5ms の刻みごとに 5 ずつ引いて、0 になった刻みで押す（0x12C598）。
+	// だから遅れは、弾いた時刻によって 2.5ms の幅で変わる。
+	// **刻みを見るのは続けて届いた音を全部組み終えてから**で、組んでいる間に
+	// 何回来ても 1 回ぶんしか数えない（和音の要素が同じ時刻にそろう）。
+	// 刻みは 10ms の印と同じ所で回る（0x12C99C）ので、位相は 10ms の格子から分かる
+	static constexpr s64 DELAY_STEP = 441 * 64 / 4;   // 110.25 サンプル（1/64 単位）
+
+	// 遅らせて鳴らす要素（byte72）。時が来たら key_on する
+	// left が 0 より大きいものは、時刻でなく 2.5ms の刻みの回数で待つ
+	// （at は見込み、set は数を置いた時刻で 1/64 サンプル単位）
+	struct pending_key { slot_bits mask; u64 at; int left = 0; int slot = 0; u64 set = 0; };
+
+	// t より後の最初の刻み（どちらも 1/64 サンプル単位）
+	u64 delay_tick_after(u64 t) const
+	{
+		const s64 org = s64(m_eg_phase) * 64 - 441 * 64;
+		return u64(org + ((s64(t) - org) / DELAY_STEP + 1) * DELAY_STEP);
+	}
+
+	// 要素を鳴らすのを、刻み n 回ぶん待たせる。`set` は数を置いた時刻。
+	// `fixed_at` は決まった遅れで見込んだ時刻で、包絡線の始まりはこれを基に置いてある
+	void pend_delayed(int slot, int n, u64 set, u64 fixed_at)
+	{
+		bool run = false;
+		for (const pending_key &p : m_pend)
+			run |= p.left > 0;
+		if (!run) {
+			m_delay_next = delay_tick_after(m_burst);
+			m_delay_due = false;
+		}
+		const u64 at = (delay_tick_after(m_burst) + u64(n - 1) * u64(DELAY_STEP) + 32) / 64;
+		shift_env(m_slot[slot], fixed_at, at);
+		m_pend.push_back({ slot_bits::of(slot), at, n, slot, set });
+	}
+
+	// 待っている要素の数を刻みごとに減らす。1 サンプルに 1 回。
+	// こちらが音を受け取るのは「1 要素を書き終えた時刻」なので、いまの時点では
+	// つぎの音をもう組み始めているかが分からない。**数えるのは 1 要素ぶん
+	// 遅れて**行い（そこまで戻れば組んでいる区間が全部分かる）、
+	// 最後の 1 回（鳴らす番）だけをいまの時刻で見る
+	void count_delayed(u64 clock)
+	{
+		bool run = false;
+		for (const pending_key &p : m_pend)
+			run |= p.left > 0;
+		if (!run)
+			return;
+		const u64 now = clock * 64 + 32;
+		const u64 past = now > elem_cost64() ? now - elem_cost64() : 0;
+		while (past >= m_delay_next) {
+			m_delay_due = true;
+			m_delay_next += u64(DELAY_STEP);
+		}
+		if (m_delay_due && (past >= m_busy || (past < m_burst && past >= m_busy_prev))) {
+			m_delay_due = false;
+			for (pending_key &p : m_pend)
+				if (p.left > 0 && p.set <= past && --p.left == 0)
+					fire_delayed(p, clock);
+		}
+		if (now < m_busy || (!m_delay_due && now < m_delay_next))
+			return;
+		for (pending_key &p : m_pend)
+			if (p.left == 1) {
+				p.left = 0;
+				fire_delayed(p, clock);
+			}
+	}
+
+	void fire_delayed(pending_key &p, u64 clock)
+	{
+		// 見込みと違ったぶん、包絡線の始まりもずらす
+		if (p.mask.test(p.slot))
+			shift_env(m_slot[p.slot], p.at, clock);
+		p.at = clock;
+	}
+
+	// 要素が鳴る時刻を from から to へ動かしたぶん、10ms の刻みで動くものをずらす
+	void shift_env(slot_use &s, u64 from, u64 to)
+	{
+		if (!eg_grid())
+			return;
+		const u64 d = eg_after(u64(s64(to) + EG_LAG)) - eg_after(u64(s64(from) + EG_LAG));
+		s.fnext += d;
+		if (s.vnext != ~u64(0))
+			s.vnext += d;
+		if (s.sh_next != ~u64(0))
+			s.sh_next += d;
+	}
+
 	// そのスロットを firmware がまだ使っていそうか
 	bool fw_recent(int slot) const
 	{
@@ -560,12 +654,14 @@ public:
 	{
 		m_clock = clock;
 		if (!m_pend.empty()) {
+			if (m_eg_have)
+				count_delayed(clock);
 			// **同じ時刻のものは 1 回で押す**。実機も要素をまとめて
 			// 押すので、要素ごとに分けると合図が 2 回になってしまう
 			size_t w = 0;
 			slot_bits now;
 			for (size_t i = 0; i < m_pend.size(); i++) {
-				if (m_pend[i].at <= clock)
+				if (m_pend[i].left <= 0 && m_pend[i].at <= clock)
 					now |= m_pend[i].mask;
 				else
 					m_pend[w++] = m_pend[i];
@@ -3145,7 +3241,7 @@ public:
 		u32 taken = 0;                   // もう使った写し取りの印
 		int used = 0;
 		int nwrote = 0;                  // レジスタを書いた要素の数
-		std::vector<std::pair<slot_bits, u32>> pend;   // スロット → byte72 の遅れ
+		std::vector<std::pair<int, u32>> pend;   // スロットの番号 → byte72 の遅れ
 		// **滑る音は、押した鍵と滑り出す鍵の「高いほう」で波形を選ぶ**（6.168）。
 		// 多段サンプルは鍵の上限で選ぶので、滑る範囲のいちばん高い所を
 		// 通せる記録でないと足りない。CC84 で 48 から 72 へ滑るときは 72、
@@ -3428,7 +3524,7 @@ public:
 				             part, note, vel, pc.vol, c ? c->cal_vol : -9, pc.expr, c ? c->cal_expr : -9,
 				             pc.pan, c ? c->cal_pan : -9, su.att, note_att(su, part));
 			// byte72 が 0 でなければ、その要素は遅れて鳴る
-			pend.push_back({ slot_bits::of(slot), nv::elem_delay(m_rom, el) });
+			pend.push_back({ slot, nv::elem_delay(m_rom, el) });
 			nwrote++;
 			any = true;
 		}
@@ -3440,11 +3536,18 @@ public:
 		// さらに sfx_proc() ぶん遅れる（6.234）
 		const s64 at0 = s64(write_done(nwrote)) + (fixed_note >= 0 ? sfx_proc() : 0);
 		const u64 at = at0 < 0 ? 0 : u64(at0);
+		const u64 set = m_busy - u64(nwrote) * elem_cost64();   // 書き始めた時刻
 		for (const auto &p : pend) {
-			if (p.second || at > m_clock)
-				m_pend.push_back({ p.first, at + p.second });
-			else
-				keymask |= p.first;
+			const slot_bits bit = slot_bits::of(p.first);
+			if (p.second && m_eg_have) {
+				slot_use &s = m_slot[p.first];
+				pend_delayed(p.first, int(nv::elem_delay_ticks(m_rom, s.elem)), set,
+				             s.tstart + p.second);
+			} else if (p.second || at > m_clock) {
+				m_pend.push_back({ bit, at + p.second });
+			} else {
+				keymask |= bit;
+			}
 		}
 		if (!keymask)
 			return any;                  // 遅らせた要素だけの音もある
@@ -3621,6 +3724,8 @@ public:
 		}
 		m_pend.clear();
 		m_busy = 0;
+		m_burst = 0;
+		m_busy_prev = 0;
 		m_bend_due.fill(0);
 		m_bend_next = ~u64(0);
 		m_traj = false;
@@ -4109,6 +4214,10 @@ private:
 		const u64 now = m_clock * 64;
 		const u64 t0 = now > cost ? now - cost : 0;
 		const u64 start = t0 > m_busy ? t0 : m_busy;
+		if (t0 > m_busy) {
+			m_busy_prev = m_busy;
+			m_burst = t0;
+		}
 		m_busy = start + u64(n) * reg_cost64();
 	}
 
@@ -4120,6 +4229,10 @@ private:
 		// 書き始めはその 1 要素ぶん手前
 		const u64 t0 = now > cost ? now - cost : 0;
 		const u64 start = t0 > m_busy ? t0 : m_busy;
+		if (t0 > m_busy) {
+			m_busy_prev = m_busy;
+			m_burst = t0;
+		}
 		m_busy = start + u64(nwrote < 1 ? 1 : nwrote) * cost;
 		return (m_busy + 32) / 64;
 	}
@@ -4250,11 +4363,13 @@ private:
 	bool m_traj = false;
 	bool m_rec = false;            // 写し取りの最中（段が後から増える）
 	u64 m_traj_next = 0;           // つぎに段を書く時刻
-	// 遅らせて鳴らす要素（byte72）。時が来たら key_on する
-	struct pending_key { slot_bits mask; u64 at; };
 	std::vector<pending_key> m_pend;
 	// firmware がレジスタを書き終える時刻（1/64 サンプル単位）
 	u64 m_busy = 0;
+	u64 m_busy_prev = 0;           // その前のひとまとまりを書き終えた時刻
+	u64 m_burst = 0;               // 続けて書いているひとまとまりの書き始め（1/64 サンプル）
+	u64 m_delay_next = 0;          // つぎの 2.5ms の刻み（1/64 サンプル）
+	bool m_delay_due = false;      // 刻みが来たのに、まだ数えていない
 	u32 m_inst = 0;                 // 押した回数（同じ鍵を重ねたとき用）
 	// 格子に乗せたベンドの、パートごとの流す時刻（0 は無し）
 	std::array<u64, PARTS> m_bend_due{};
