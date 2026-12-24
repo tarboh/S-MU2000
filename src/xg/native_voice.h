@@ -242,6 +242,16 @@ inline u32 elem_delay(const u8 *rom, const u8 *elem)
 	return u32(rd16(rom, ELEM_DELAY_TAB + u32(n < 15 ? n : 15) * 2)) * 441 / 20 - 82;
 }
 
+// 同じ遅れを firmware の数え方で（2.5ms の刻みの数）。上の決まった遅れは
+// 刻みの位相がまだ分からないときだけ使う（native_driver の pend_delayed。6.245）
+inline u32 elem_delay_ticks(const u8 *rom, const u8 *elem)
+{
+	const int n = elem[72] & 0x7f;
+	if (n <= 0)
+		return 0;
+	return (u32(rd16(rom, ELEM_DELAY_TAB + u32(n < 15 ? n : 15) * 2)) + 4) / 5;
+}
+
 // **波形を選ぶときの鍵**。実機は「その要素が実際に出す高さ」で選ぶので、
 // 粗調（byte17）だけでなく**鍵の追従（byte19）と支点（byte20）**も入る。
 //
