@@ -1196,6 +1196,27 @@ def case_delaygrid():
     return [track(seq(ev))], t + 1.0
 
 
+def case_resetnote():
+    """**リセットのすぐあとに始まる音と、鳴っている間のエフェクト替え**（6.246）。
+    どちらも、離しても native の音が止まらなかった。
+
+    * GM・GS・XG のリセットを順に送り、それぞれ 60ms あとに音を始めて 1 秒で離す。
+      GS のあとは 30dB ほど小さくもなっていた
+    * 最後に、伸ばしている音の途中でバリエーションの種類を替える"""
+    ev = head()
+    t = 2.0
+    for rs in (sysex([0x7e, 0x7f, 0x09, 0x01, 0xf7]),                                     # GM
+               sysex([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7]),       # GS
+               XG_RESET):
+        ev += [(t, rs), (t + 0.06, bytes([0xc0, 48]))]
+        ev += note(0, 60, 100, t + 0.06, 1.0)
+        t += 3.0
+    ev.append((t, bytes([0xc0, 48])))
+    ev += note(0, 64, 100, t + 0.1, 1.5)
+    ev.append((t + 0.7, sysex([0x43, 0x10, 0x4c, 0x02, 0x01, 0x40, 0x05, 0x00, 0xf7])))   # DELAY L,C,R
+    return [track(seq(ev))], t + 3.5
+
+
 def case_gsbank():
     """**GS モードのバンク 127・126 は MT-32・CM-64 の音色**（issue #231）。XG では
     キットのバンクだが、GS（TG300B）モードでは firmware は音色の組として引き、キットは
@@ -2064,6 +2085,7 @@ CASES = {
     "pedretrig": case_pedretrig,
     "relwait": case_relwait,
     "delaygrid": case_delaygrid,
+    "resetnote": case_resetnote,
     "gsbank": case_gsbank,
     "gsdrum": case_gsdrum,
     "drumcc": case_drumcc,
