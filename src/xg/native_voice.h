@@ -834,6 +834,8 @@ inline int peg_level_of(const u8 *elem, int stage)
 inline int peg_rate_idx_of(const u8 *elem, int raw, int note, int vel, int part_rate = 64,
                            int cc_atk = 64)
 {
+	if (cc_atk < 0)
+		cc_atk = 64;                    // -1 は「まだ触っていない」＝中央（6.246）
 	int r = raw + (int(s8(u8(64 - part_rate))) >> 2)
 	            + (int(s8(u8(64 - cc_atk))) >> 2);
 	if (s8(u8(r)) > 63) r = 63;
@@ -1689,7 +1691,7 @@ inline int fenv_atk_rate(const u8 *rom, const u8 *elem, int cc_atk = 64)
 	const int base = int(elem[50]);
 	if (!rom)
 		return base;
-	int cc = cc_atk & 0x7f;
+	int cc = cc_atk < 0 ? 64 : cc_atk & 0x7f;   // -1 は「まだ触っていない」＝中央（6.246）
 	if (cc < 64 && int(elem[55]) < int(elem[54]))
 		cc = 64;                        // 下がる包絡線には効かない
 	return fenv_rate_cc(rom, base, cc);

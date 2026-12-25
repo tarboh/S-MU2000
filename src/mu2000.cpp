@@ -1533,6 +1533,11 @@ void mu2000::note_fw_swp(bool master, u32 reg, u16 value)
 	// MEG の戻りのミキサは毎サンプル書き替わるので数えない
 	if (rr == 0x0e || rr == 0x0f || (rr >= 0x38 && rr <= 0x3f))
 		return;
+	// **MEG の定数（0x21-0x2b の奇数）と番地のずれ（0x30・0x31）も数えない**（6.246）。
+	// 並びの上ではスロットの中にあるが、声とは関係が無い。数えると、リセットや
+	// エフェクトの種類替えのたびに、鳴っている音を全部手放して止められなくなる
+	if ((rr >= 0x21 && rr <= 0x2b && (rr & 1)) || rr == 0x30 || rr == 0x31)
+		return;
 	const u32 slot = base + reg / 64;
 	if (m_ndrv.slot_mask().test(int(slot))) {
 		m_ne_fw_stomp++;
@@ -2618,6 +2623,10 @@ void mu2000::hold_after_reset(u64 fire)
 	if (reset_debug())
 		std::fprintf(stderr, "[reset] 待たせ始め fire=%llu ne_clock=%llu 並び=%zu\n",
 		             (unsigned long long)fire, (unsigned long long)m_ne_clock, m_nq.size());
+	// **「こちらが鳴らしている」印はここで外す**（6.246）。並べたリセットを実行するときに
+	// 外すと、待たせている間に受けた打鍵の印まで消えて、離しが firmware へ行ってしまい、
+	// 音が止まらなくなる
+	std::memset(m_nown, 0, sizeof(m_nown));
 	m_ne_reset_hold = true;
 	m_ne_reset_free = m_nq.size();
 	const u64 now = fire > m_ne_clock ? fire : m_ne_clock;
@@ -2757,7 +2766,6 @@ void mu2000::native_pump()
 				m_part_mode[p] = -1;
 				m_prog_seen[p][0] = m_prog_seen[p][1] = m_prog_seen[p][2] = 0xff;
 			}
-			std::memset(m_nown, 0, sizeof(m_nown));
 			std::memset(m_cc_last, 0xff, sizeof(m_cc_last));   // CC の控えも忘れる
 			m_ndrv.reset_parts();
 			// **音色の記録も引き直す**。m_prog_sel を戻すだけでは、
