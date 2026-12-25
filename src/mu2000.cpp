@@ -2705,7 +2705,15 @@ void mu2000::native_sysex(u64 fire)
 // 待っている native の出来事を、時が来たものから実行する
 void mu2000::native_pump()
 {
-	while (!m_nq.empty() && m_nq.front().at <= m_ne_clock) {
+	// **スレーブの声は書き終わるのが早い**ので、打鍵はそのぶん早く取り出す（6.247）
+	const auto due = [this] {
+		const nev &e = m_nq.front();
+		if (e.at <= m_ne_clock)
+			return true;
+		return e.kind == 1 && e.at <= m_ne_clock + xg::native_driver::LEAD_MAX &&
+		       e.at <= m_ne_clock + m_ndrv.slot_lead();
+	};
+	while (!m_nq.empty() && due()) {
 		// リセットが効き終わるまでは、そのあとに並んだものを止めておく
 		if (m_ne_reset_hold) {
 			if (m_ne_reset_free == 0)
@@ -4283,6 +4291,7 @@ void mu2000::run_sample(s32 &left, s32 &right)
 			if (tk != m_tick_seen) {
 				m_tick_seen = tk;
 				m_ndrv.set_eg_phase(u32(m_ne_clock));
+				m_ndrv.set_eg_parity(m_ne_clock, tk);
 			}
 		}
 		m_ne_clock++;
