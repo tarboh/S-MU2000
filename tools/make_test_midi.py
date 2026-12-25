@@ -1217,6 +1217,32 @@ def case_resetnote():
     return [track(seq(ev))], t + 3.5
 
 
+def case_slotqueue():
+    """**声の番号の選び方**（6.247）。firmware は空いた声を空いた順に並べて前から取り、
+    64 声ぶん打つとスレーブへ回る。どちらで鳴るかで時刻と大きさが変わり、番号によって
+    包絡線を動かす刻みも違う。
+
+    * 伸ばした Strings の和音の上で Piano を速く弾く（1 周して 2 周目に入る）
+    * 続けて Tweet（123）を、1 要素の音を挟みながら鳴らす。乱数の音程を引く順番が、
+      声の番号の偶奇で入れ替わる"""
+    ev = head()
+    t = 1.0
+    ev += [(t - 0.3, bytes([0xc0, 48])), (t - 0.3, bytes([0xc1, 0])), (t - 0.3, bytes([0xc3, 16]))]
+    for j in range(6):
+        for k in (48, 52, 55, 60):
+            ev += note(0, k + j % 5, 90, t + 1.5 * j, 1.4)
+    for i in range(100):
+        ev += note(1, 60 + i % 24, 90, t + 0.0901 * i, 0.15)
+    t += 11.0
+    ev.append((t - 0.5, bytes([0xc2, 123])))
+    for i in range(6):
+        if i in (1, 2, 4):
+            ev += note(3, 60, 1, t, 0.05)
+        ev += note(2, 60 + i % 5, 100, t + 0.1, 0.4)
+        t += 0.8 + 0.0073 * i
+    return [track(seq(ev))], t + 1.0
+
+
 def case_gsbank():
     """**GS モードのバンク 127・126 は MT-32・CM-64 の音色**（issue #231）。XG では
     キットのバンクだが、GS（TG300B）モードでは firmware は音色の組として引き、キットは
@@ -2086,6 +2112,7 @@ CASES = {
     "relwait": case_relwait,
     "delaygrid": case_delaygrid,
     "resetnote": case_resetnote,
+    "slotqueue": case_slotqueue,
     "gsbank": case_gsbank,
     "gsdrum": case_gsdrum,
     "drumcc": case_drumcc,

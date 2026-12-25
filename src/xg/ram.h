@@ -24,7 +24,7 @@ constexpr u32 SYSTEM   = 0x226c1;   // 00 00 00-06
 // 00 00 00-03（マスターチューン）。4 バイトの下 4bit をつないだ 12bit の値で、
 // 0x400 が 0 セント、1 きざみ 0.1 セント（doc/native-engine.md の 6.136）
 // **10ms 割り込みの印**（doc/native-engine.md の 6.145）。firmware は
-// 10ms ごとにここを 0/1 で裏返す（pc=0x12989A）。音を鳴らしていなくても
+// 10ms ごとにここを 0/1 で裏返す（pc=0x12989A）。声の見回りの偶数番・奇数番の別にも使う（6.247）。音を鳴らしていなくても
 // 動くので、写し取りが無いときでも 10ms 格子の位相をここから学べる。
 // 隣の +0x3E941 は 10ms ごとに 1 増える数、0x408008 は 16bit の数
 constexpr u32 TICK_MARK     = 0x3e948;
@@ -34,6 +34,11 @@ constexpr u32 TICK_MARK     = 0x3e948;
 // と進めて、`x >> 1` をパンの位置（0-127）に使う。native もここを読んで
 // 進めて書き戻すので、実機モードと行き来しても列が途切れない
 constexpr u32 PAN_RND       = 0x3e94c;
+// **空いた声の列**（6.247）。129 個の 16bit の輪で、空いた順に後ろへ足し、前から取る
+constexpr u32 FREE_RING     = 0x3e9b8;
+constexpr u32 FREE_RING_N   = 129;
+constexpr u32 FREE_TAKE     = 0x3eaba;   // つぎに取る位置
+constexpr u32 FREE_PUT      = 0x3eabc;   // つぎに足す位置
 // **液晶のメーターの元**（doc/native-engine.md の 6.148）。パート 1-16 の
 // 「今いちばん大きい音の目盛り」が 1 バイトずつ並ぶ。firmware は 25ms ごとに
 // ここを 0x43E240 へ写し、さらになまして 0x43E282 に置き、液晶へ描く。
