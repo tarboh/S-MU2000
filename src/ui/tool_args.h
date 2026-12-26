@@ -36,6 +36,7 @@ inline void print_usage()
 	std::fprintf(stderr, "%s", UI_TEXT(help_usage, "Usage: gui <rom directory> [--midi N] [--midi-b N] [--midi-c N] [--midi-d N] [--midi-e N]"
                                     " [--midiout N] [--midiout-b N] [--midiout-mu N]"
                                     " [--latency ms] [--exclusive] [--layout panel.txt] [--play song.mid] [--lcd] [--fast-midi] [--host-midi]\n"
+                                    "        [--ch10-drums] treat bank MSB 0-63 on A10 as drums until XG, GM1, GS or A10 Part Mode (off by default)\n"
                                     "        [--factory]   forget remembered settings and boot factory-fresh\n"
                                     "        [--editor]    also open the PC editor (F2 or right-click in the window)\n"
                                     "        [--list-window] also open the list window (F3 or right-click)\n"

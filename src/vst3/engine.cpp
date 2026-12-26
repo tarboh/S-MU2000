@@ -364,6 +364,7 @@ void engine::boot()
 	// 写し取りをファイルに残す（voicecache.h）。経路の印が付いているので
 	// 別の曲の写しが混ざっても安全。plugin.ini の voicecache=0 で切る
 	int voicecache = 0;
+	int ch10_drums = -1;  // absent: keep the environment default
 	// 実物の直列速度（DIN 31250bps / USB の実機相当）で firmware に届けるか。
 	// **既定は実物と同じ速さ** — 実機の間隔をそのまま出すのがこの project の
 	// 狙いなので、速い方は選んで入れるもの。plugin.ini に fast_midi=1 と
@@ -392,6 +393,8 @@ void engine::boot()
 					voicecache = std::atoi(line + 11);
 				if (!std::strncmp(line, "fast_midi=", 10))
 					fast_midi = std::atoi(line + 10);
+				if (!std::strncmp(line, "ch10_drums=", 11))
+					ch10_drums = std::atoi(line + 11);
 				m_voicecache = voicecache != 0;
 			}
 			std::fclose(f);
@@ -402,6 +405,8 @@ void engine::boot()
 	mu->set_usb_host(usb);
 	logf(usb ? "MIDI は USB の口（A-D の 64 パート）" : "plugin.ini: usb=0（DIN の口 A・B だけ）");
 	mu->set_fast_midi(fast_midi != 0);
+	if (ch10_drums >= 0)
+		mu->set_ch10_drums(ch10_drums == 1);
 	if (fast_midi)
 		logf("plugin.ini: fast_midi=1（実物より速く直列に流す。実機と同じ間隔ではなくなる）");
 	mu->set_threaded(threaded);

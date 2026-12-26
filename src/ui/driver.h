@@ -182,7 +182,7 @@ public:
 		serve_defaults(mu, br);
 		br.set_board_port(mu.virtual_board_multi() != 0);
 		u8 b;
-		while (br.take_midi(b)) {
+		while (br.take_midi(b, &mu)) {
 			watch(b, mu.midi_in(b));
 			echo(b);
 		}

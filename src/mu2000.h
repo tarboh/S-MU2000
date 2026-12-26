@@ -127,31 +127,12 @@ public:
 	bool midi_ready(int port = 0) const { return m_cpu->sci(port)->rx_enabled(); }
 	void set_fast_midi(bool fast) { m_fast_midi = fast; }
 
-	// 1 バイト送る。既定では実機と同じ 31250bps の直列で流れる。
-	// fast MIDI では firmware が前のバイトを読むと、待たずに次を渡す。
-	// 仮想の口で MIDI の輪ができると際限なく積まれるので、上限を超えたら捨てる。
-	//
-	// 上限は**実際の演奏では届かない大きさ**にしておく。firmware がさばけるのは 1 秒に 3kB ほど
-	// （ピッチベンドなら 1,040 個）で、DAW でホイールを回すとそれを超えて溜まる。前は 65,536 バイトで
-	// 捨てていて、16 チャンネルにブロックごとのベンドを 15 秒流す（124kB）と 10,634 バイト捨て、
-	// その中のノートオフが消えて音が鳴りっぱなしになった（issue #18）。同じ MIDI を実機に USB で
-	// 送ると、何も失わずに約 40 秒遅れて全部さばき、後の音も普通に鳴って止まる（2026-09-17）。
-	// 4MB はさばく速さで 20 分以上ぶん。輪ができても gui の THRU は流量を絞っている（midi_guard.h）
-	static constexpr size_t MIDI_QUEUE_LIMIT = size_t(1) << 22;
-	//
-	// ケーブルメッセージ `F5 nn`（nn = 1-4）を受けると、その入口から後に来るバイトを口 nn へ回す。
-	// MU80/MU100/MU128 の TO HOST と S-YXG50 の流儀で、1 本の入口から 64 パート全部に届く（issue #24）。
-	// `F5 nn` 自体は firmware に渡さない。実機の MU2000 は USB で PC から送った F5 を無視する
-	// （2026-09-17 に実機で確かめた）が、そのまま渡すと firmware の USB の受け口（0x042932）が
-	// 口の切り替えと読み、こちらが挟む `F5 <口>` と食い違う。範囲外の nn は読み捨てて口を変えない。
-	// 戻り値はバイトを回した口。`F5 nn` を読んだときは -1
-	//
 	// GM/GS ファイルは 10 チャンネルの音色を普通のバンクで選ぶ（Bank MSB 0）が、
 	// GM では 10 チャンネルは常にリズムなので、打楽器を期待している。
 	// XG では打楽器はバンク 126/127 なので、そのままではピアノになる
 	// （実機 MU2000 も同じ）。手持ちのライブラリを GM 音源と同じように鳴らすため、
 	// ポート A の 10 チャンネルに来たバンク 0〜63 は 127 に読み替える。
-	// 既定は切ってあり、S_MU2000_CH10_DRUMS=1 で入る（実機の鳴り方を変えないため）。
+	// 既定は切ってあり、--ch10-drums または plugin.ini の ch10_drums=1 で入る（実機の鳴り方を変えないため）。
 	//
 	// 読み替えるのは、曲がまだモードを宣言していない間だけ:
 	//   1. ファイルがリセットをまったく送らない（GM のつもりでバンク 0 を書いたもの）
@@ -163,7 +144,11 @@ public:
 	// 10 パートに書く（08 09 07 xx）のも曲の宣言として解除する。GM1 と GS は 10 チャンネルを
 	// 自分でリズムにするので（GM1 は 10 チャンネルのバンクを無視、GS はリズムパートが 10 番で
 	// バンクを見ない）、読み替えは要らない。解除したあとは実機どおりに鳴る。
-	// 厳密な GM2 の鳴り方は drums10=off。
+	// 厳密な GM2 の鳴り方は ch10_drums=0。
+	void ch10_rearm() { m_ch10 = {}; }
+	void set_ch10_drums(bool on) { m_ch10_drums = on; ch10_rearm(); }
+
+private:
 	struct ch10_state {
 		u8 status = 0, first = 0;
 		int n = 0;
@@ -172,15 +157,9 @@ public:
 		bool in_sx = false;
 		bool armed = true;                     // リセットが来るまでは読み替える
 	};
-	ch10_state m_ch10[MIDI_PORTS];
-	static bool ch10_drums_enabled()
-	{
-		static const bool on = [] {
-			const char *v = std::getenv("S_MU2000_CH10_DRUMS");
-			return v && v[0] == '1' && v[1] == '\0';
-		}();
-		return on;
-	}
+	ch10_state m_ch10;
+	bool m_ch10_drums = false;
+
 	// SysEx の中身（F0 と F7 を除く）が、曲のモードを宣言するものか:
 	// XG System On、GM1 System On、GS Reset、XG の Part Mode を 10 パートに書くもの。
 	// GM2 System On（7E .. 09 03）は含めない: GM2 でもバンク 0 は 10 チャンネルを
@@ -202,11 +181,11 @@ public:
 	}
 	u8 ch10_drums_fix(int port, u8 byte)
 	{
-		if (port != 0 || !ch10_drums_enabled())
+		if (port != 0 || !m_ch10_drums)
 			return byte;
 		if (byte >= 0xf8)                      // realtime は状態を壊さない
 			return byte;
-		ch10_state &s = m_ch10[port];
+		ch10_state &s = m_ch10;
 		if (s.in_sx) {
 			if (byte == 0xf7) {
 				if (ch10_disarm_sysex(s.sx, s.sxn))
@@ -240,6 +219,26 @@ public:
 			return 127;
 		return byte;
 	}
+
+public:
+	// 1 バイト送る。既定では実機と同じ 31250bps の直列で流れる。
+	// fast MIDI では firmware が前のバイトを読むと、待たずに次を渡す。
+	// 仮想の口で MIDI の輪ができると際限なく積まれるので、上限を超えたら捨てる。
+	//
+	// 上限は**実際の演奏では届かない大きさ**にしておく。firmware がさばけるのは 1 秒に 3kB ほど
+	// （ピッチベンドなら 1,040 個）で、DAW でホイールを回すとそれを超えて溜まる。前は 65,536 バイトで
+	// 捨てていて、16 チャンネルにブロックごとのベンドを 15 秒流す（124kB）と 10,634 バイト捨て、
+	// その中のノートオフが消えて音が鳴りっぱなしになった（issue #18）。同じ MIDI を実機に USB で
+	// 送ると、何も失わずに約 40 秒遅れて全部さばき、後の音も普通に鳴って止まる（2026-09-17）。
+	// 4MB はさばく速さで 20 分以上ぶん。輪ができても gui の THRU は流量を絞っている（midi_guard.h）
+	static constexpr size_t MIDI_QUEUE_LIMIT = size_t(1) << 22;
+	//
+	// ケーブルメッセージ `F5 nn`（nn = 1-4）を受けると、その入口から後に来るバイトを口 nn へ回す。
+	// MU80/MU100/MU128 の TO HOST と S-YXG50 の流儀で、1 本の入口から 64 パート全部に届く（issue #24）。
+	// `F5 nn` 自体は firmware に渡さない。実機の MU2000 は USB で PC から送った F5 を無視する
+	// （2026-09-17 に実機で確かめた）が、そのまま渡すと firmware の USB の受け口（0x042932）が
+	// 口の切り替えと読み、こちらが挟む `F5 <口>` と食い違う。範囲外の nn は読み捨てて口を変えない。
+	// 戻り値はバイトを回した口。`F5 nn` を読んだときは -1
 	int midi_in(u8 byte, int port = 0)
 	{
 		if (port < 0 || port >= MIDI_PORTS)

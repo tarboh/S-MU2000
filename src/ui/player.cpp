@@ -387,6 +387,13 @@ void player::run(bridge &br)
 		m_seek.store(-1.0);
 		m_state.store(int(state::playing), std::memory_order_relaxed);
 
+		// Reconstruct from a clean parser before the song's own setup bytes.
+		auto begin_song = [&] {
+			while (ok && !quit() && m_jump.load() < 0 && !m_step.load() && !br.begin_song())
+				wait(0.005);
+		};
+		begin_song();
+
 		// ---- 流す
 		bend_thinner thinner;   // set_thin_bends のとき
 		size_t at = 0;
@@ -406,6 +413,7 @@ void player::run(bridge &br)
 				all_off(br);
 				const double target = std::min(to_sec, events.back().time);
 				const bool fold = m_fold.load(std::memory_order_relaxed), usb = m_usb.load(std::memory_order_relaxed);
+				begin_song();
 				size_t bytes = 0;
 				for (const smf::event &e : smf::chase(events, target)) {
 					send(smf::mu_port(e.port, fold, usb, br.board_port()), e.bytes.data(), e.bytes.size());

@@ -187,7 +187,23 @@ public:
 	u64 buttons() const { return m_buttons.load(std::memory_order_relaxed); }
 
 	// 音源側から。溜まっている MIDI を 1 バイトずつ
-	bool take_midi(u8 &v) { return m_to_mu.take(v); }
+	// Queue song boundaries in order with A's bytes. The audio thread owns
+	// the parser. A marker is outside the MIDI byte range and never echoed.
+	static constexpr u16 SONG_START = 0x100;
+	bool begin_song() { return m_to_mu.put(&SONG_START, 1); }
+	bool take_midi(u8 &v, mu2000 *mu = nullptr)
+	{
+		u16 item;
+		while (m_to_mu.take(item)) {
+			if (item != SONG_START) {
+				v = u8(item);
+				return true;
+			}
+			if (mu)
+				mu->ch10_rearm();
+		}
+		return false;
+	}
 	bool take_ask(u8 &v)  { return m_ask.take(v); }
 	bool take_midi_port(int port, u8 &v)
 	{
@@ -524,10 +540,10 @@ private:
 	std::array<overview_req, DETAIL_SLOTS> m_detail_want{};
 
 	// 読み手 1 本の輪。put はメッセージを書き終えてから 1 回で位置を進める
-	class ring
+	template<class T> class midi_ring
 	{
 	public:
-		bool put(const u8 *bytes, size_t n)
+		template<class U> bool put(const U *bytes, size_t n)
 		{
 			std::lock_guard<std::mutex> lock(m_lock);
 			const size_t w = m_w.load(std::memory_order_relaxed);
@@ -549,7 +565,7 @@ private:
 			m_buf[w] = v;
 			m_w.store((w + 1) & MASK, std::memory_order_release);
 		}
-		bool take(u8 &v)
+		bool take(T &v)
 		{
 			const size_t r = m_r.load(std::memory_order_relaxed);
 			if (r == m_w.load(std::memory_order_acquire))
@@ -560,12 +576,13 @@ private:
 		}
 	private:
 		static constexpr size_t SIZE = 4096, MASK = SIZE - 1;
-		u8 m_buf[SIZE] = {};
+		T m_buf[SIZE] = {};
 		std::atomic<size_t> m_r{0}, m_w{0};
 		std::mutex m_lock;                   // 書き手どうしだけが使う
 	};
 
-	ring                  m_to_mu;        // 画面・MIDI ファイル → 音源（THRU にも流す）
+	using ring = midi_ring<u8>;
+	midi_ring<u16>        m_to_mu;        // 画面・MIDI ファイル → 音源（THRU にも流す）
 	ring                  m_ask;          // パラメータの層の問い合わせ → 音源（THRU には流さない）
 	// 画面 → 音源の口 B・C・D（THRU には流さない）。[0] は使わない（口 A は m_to_mu）
 	ring                  m_to_mu_p[mu2000::MIDI_PORTS + 1];
