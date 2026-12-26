@@ -2122,7 +2122,8 @@ static smu2000::voicelib::item g_lib_item;      // ライブラリの確かめ�
 			// reverb は止めた後に尾が残る。chorus も鳴る。insertion1 は、ディストーションを割り当てると鳴る
 			{
 				m.pump(3000);          // 前の検査の音の尾が消えるのを待つ
-				auto inject = [&](mu2000::ext_bus bus) {
+				auto inject = [&](mu2000::ext_bus bus, unsigned mutes = 0) {
+					m.mu.set_system_fx_mutes(mutes);
 					m.out.clear();
 					m.collect = true;
 					for (u32 i = 0; i < RATE * 3 / 10; i++) {
@@ -2134,6 +2135,7 @@ static smu2000::voicelib::item g_lib_item;      // ライブラリの確かめ�
 						m.out.push_back((double(l) + double(r)) * 0.5 / mu2000::DAC_FULL_SCALE);
 					}
 					m.mu.clear_external_audio();
+					m.mu.set_system_fx_mutes(0);
 					m.pump(500);
 					m.collect = false;
 					m.pump(1500);
@@ -2148,13 +2150,18 @@ static smu2000::voicelib::item g_lib_item;      // ライブラリの確かめ�
 				const size_t on = RATE / 10, len = RATE / 5, off = RATE * 3 / 10 + RATE / 20, tail = RATE / 10;
 				const std::vector<double> dry = inject(mu2000::ext_bus::dry), rev = inject(mu2000::ext_bus::reverb),
 				                          cho = inject(mu2000::ext_bus::chorus), ins_off = inject(mu2000::ext_bus::insertion1);
+				const double in_rms = 0.1 / std::sqrt(2.0);
+				// Unmute just as the input stops. A return-only mute would reveal a reverb tail here.
+				const auto muted = inject(mu2000::ext_bus::reverb, 1);
+				check(level(muted, on, len) < 0.005 * in_rms && level(muted, off, tail) < 0.005 * in_rms,
+				      "Reverb mute", "during " + std::to_string(level(muted, on, len) / in_rms) +
+				      ", after unmute " + std::to_string(level(muted, off, tail) / in_rms));
 				// インサーション 1 をディストーションにしてパート 1 へ（XG 03 00 00 = 49 00、03 00 0C = 00）
 				for (u8 b : { u8(0xf0), u8(0x43), u8(0x10), u8(0x4c), u8(0x03), u8(0x00), u8(0x00), u8(0x49), u8(0x00), u8(0xf7),
 				              u8(0xf0), u8(0x43), u8(0x10), u8(0x4c), u8(0x03), u8(0x00), u8(0x0c), u8(0x00), u8(0xf7) })
 					m.mu.midi_in(b, 0);
 				m.pump(500);
 				const std::vector<double> ins_on = inject(mu2000::ext_bus::insertion1);
-				const double in_rms = 0.1 / std::sqrt(2.0);
 				check(std::fabs(level(dry, on, len) / in_rms - 1.0) < 0.03 && level(dry, off, tail) < 0.005 * in_rms &&
 				      level(rev, on, len) > 0.1 * in_rms && level(rev, off, tail) > 0.05 * in_rms &&
 				      level(cho, on, len) > 0.3 * in_rms && level(ins_off, on, len) < 0.005 * in_rms && level(ins_on, on, len) > 0.05 * in_rms,
