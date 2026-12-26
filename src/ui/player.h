@@ -74,6 +74,9 @@ public:
 	bool thin_bends() const { return m_thin.load(std::memory_order_relaxed); }
 	void set_player_reset(bool on) { m_reset.store(on, std::memory_order_relaxed); }
 	bool player_reset() const { return m_reset.load(std::memory_order_relaxed); }
+	// Session only. Unlike the input filter, this also applies after XG System On.
+	void set_a10_drums(bool on) { m_a10_drums.store(on, std::memory_order_relaxed); }
+	bool a10_drums() const { return m_a10_drums.load(std::memory_order_relaxed); }
 
 	// ---- 一覧
 	std::vector<entry> list() const;
@@ -136,6 +139,7 @@ private:
 	std::atomic<bool>  m_fold{true};
 	std::atomic<bool>  m_thin{false};
 	std::atomic<bool>  m_reset{true};
+	std::atomic<bool>  m_a10_drums{false};
 	std::atomic<bool>  m_usb{true};
 };
 

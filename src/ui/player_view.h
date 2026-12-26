@@ -101,6 +101,12 @@ public:
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", UI_TEXT(ply_loop_tip, "No loop: play the list once and stop. Loop the list: start again from the top. Loop one song: repeat the current song. Shuffle: play the list in a random order, shuffled again each time round."));
 
+		bool drums = m_play.a10_drums();
+		if (ImGui::Checkbox(UI_TEXT(ply_a10_drums, "Play channel 10 as drums"), &drums))
+			m_play.set_a10_drums(drums);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", UI_TEXT(ply_a10_drums_tip, "Port A only, even after XG System On. Turn this off for songs that use a melodic voice on channel 10. Resets when you restart the application."));
+
 		// ---- 位置。離したときに飛ぶ（引いている間は飛ばない。飛ぶたびに設定を追いかけ直すので）
 		const double len = m_play.length();
 		const double pos = m_play.position();

@@ -638,6 +638,8 @@ inline const ui_texts &ja_texts()
 		.ply_loop_one = "1 曲をくり返す",
 		.ply_loop_shuffle = "シャッフル",
 		.ply_loop_tip = "くり返さない: 一覧を 1 度鳴らして止まる。一覧をくり返す: 終わったら頭から。1 曲をくり返す: いまの曲をくり返す。シャッフル: 順番を混ぜて鳴らし、一回りするたびに混ぜ直す",
+		.ply_a10_drums = "10 チャンネルをドラムで鳴らす",
+		.ply_a10_drums_tip = "ポート A のみ。XG System On の後も有効です。10 チャンネルでメロディーを鳴らす曲ではオフにしてください。アプリを起動し直すとオフに戻ります。",
 		.ply_beat_fmt = "小節 %d  拍 %d   テンポ %.1f",
 		.ply_chasing = "設定を追いかけています…",
 		.ply_paused = "一時停止中",
