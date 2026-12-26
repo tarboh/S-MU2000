@@ -4,6 +4,7 @@
 #include "mame/sound/swp30.h"
 #include "compat/a64asm.h"
 #include "ui/bend_thinner.h"
+#include "ui/player_drums.h"
 #include "smf.h"
 #include "ui/font_check.h"
 #include <cstdio>
@@ -138,6 +139,40 @@ static void check_smf_player()
 	std::printf("頭（0 秒）へ: %zu 個\n", smf::chase(ev, 0.0).size());
 }
 
+// The player override is independent of the input parser and applies after XG System On.
+static bool check_player_drums()
+{
+	using events = std::vector<smf::event>;
+	const events original = {
+		{ 0.0, { 0xf0, 0x43, 0x10, 0x4c, 0, 0, 0x7e, 0, 0xf7 } },
+		{ 0.1, { 0xb9, 0, 8 } }, { 0.1, { 0xb9, 32, 64 } }, { 0.1, { 0xc9, 2 } },
+		{ 0.2, { 0x99, 37, 100 } },
+		{ 0.3, { 0xb9, 0, 0 } }, { 0.3, { 0xb9, 0, 63 } }, { 0.3, { 0xb9, 0, 64 } },
+		{ 0.3, { 0xb9, 0, 127 } }, { 0.3, { 0xb8, 0, 8 } }, { 0.3, { 0xb9, 0, 8 }, 1 }
+	};
+	auto same = [](const events &a, const events &b) {
+		if (a.size() != b.size())
+			return false;
+		for (size_t i = 0; i < a.size(); ++i)
+			if (a[i].time != b[i].time || a[i].port != b[i].port || a[i].bytes != b[i].bytes)
+				return false;
+		return true;
+	};
+	auto song = original, expected = original;
+	expected[1].bytes[2] = expected[5].bytes[2] = expected[6].bytes[2] = 127;
+	ui::player_drums drums(song);
+	if (drums.set(false) || !same(song, original) || !drums.set(true) || !same(song, expected))
+		return false;
+	// Seek past the first note. Restore XG, bank 127/64 and program 2 in order, without the note.
+	events setup(expected.begin(), expected.begin() + 4);
+	for (auto &e : setup)
+		e.time = 0.0;
+	if (drums.set(true) || !same(smf::chase(song, 0.25), setup))
+		return false;
+	setup[1].bytes[2] = 8;
+	return drums.set(false) && same(song, original) && same(smf::chase(song, 0.25), setup);
+}
+
 // 文字ファイルを読めるかの確かめ（ui/font_check.h、issue #135）。表の並びだけの小さな書体を作って試す:
 // glyf の書体・CFF の書体は通り、CFF2 だけの書体（可変フォント）・cmap に Unicode の表が無い書体・
 // 束（TTC）の無い番号・ごみは通らない
@@ -236,6 +271,10 @@ int main()
 
 	check_bend_thinner();
 	check_smf_player();
+	if (!check_player_drums()) {
+		std::fprintf(stderr, "Player A10 bank selection or seek failed\n");
+		return 1;
+	}
 	check_font_parses();
 
 	// Roland の液晶のデータ（F0 41 10 45 12）だけを抜き、GS リセット（F0 41 10 42 12）と XG（F0 43）は通す

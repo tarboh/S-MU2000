@@ -724,6 +724,8 @@ struct ui_texts {
 	const char *ply_loop_one;
 	const char *ply_loop_shuffle;
 	const char *ply_loop_tip;
+	const char *ply_a10_drums;
+	const char *ply_a10_drums_tip;
 	const char *ply_beat_fmt;
 	const char *ply_chasing;
 	const char *ply_paused;

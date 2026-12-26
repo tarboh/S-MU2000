@@ -638,6 +638,8 @@ inline const ui_texts &en_texts()
 		.ply_loop_one = "Loop one song",
 		.ply_loop_shuffle = "Shuffle",
 		.ply_loop_tip = "No loop: play the list once and stop. Loop the list: start again from the top. Loop one song: repeat the current song. Shuffle: play the list in a random order, shuffled again each time round.",
+		.ply_a10_drums = "Play channel 10 as drums",
+		.ply_a10_drums_tip = "Port A only, even after XG System On. Turn this off for songs that use a melodic voice on channel 10. Resets when you restart the application.",
 		.ply_beat_fmt = "Bar %d  Beat %d   Tempo %.1f",
 		.ply_chasing = "catching up the settings...",
 		.ply_paused = "paused",
