@@ -717,6 +717,9 @@ public:
 	//   0 切 / 1 エフェクトだけ C++（MEG も回る）/ 2 MEG を回さない（いちばん軽い）
 	void set_native_fx(int mode);
 	int native_fx() const { return m_nfx_on; }
+
+	// Audio thread. Bits 0..2 mute Reverb, Chorus and system Variation.
+	void set_system_fx_mutes(unsigned mask) { m_system_fx_mutes = mask & 7u; }
 	swp30_device   &swps() { return m_swps; }
 	hd44780_device &lcd()  { return m_lcd; }
 
@@ -1520,6 +1523,7 @@ private:
 	void native_fx_update();
 
 	smu2000::dsp::native_fx m_nfx;
+	unsigned m_system_fx_mutes = 0;
 	int  m_nfx_on = 0;
 	bool m_nfx_ready = false;      // 遅延の線を用意したか（台ごと）
 	u32  m_nfx_tick = 0;

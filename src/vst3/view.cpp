@@ -302,6 +302,11 @@ tresult PLUGIN_API plug_view::removed()
 		save_last_width(logical_w());
 	}
 	if (m_window) {
+		// The PC windows are destroyed with the panel and never hear that they
+		// closed, so drop the listening mutes here. The next view starts with all
+		// of its mute and solo buttons off
+		m_engine.panel().clear_system_fx_mutes();
+		m_engine.panel().set_part_mute(0);
 		m_window->detach();
 		delete m_window;
 		m_window = nullptr;

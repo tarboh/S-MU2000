@@ -39,6 +39,15 @@ public:
 	// （音程のレジスタの目盛り。1 オクターブ 1024）。画面がビブラートを描くのに使う
 	static void lfo_pitch_trace(u16 type_step_pitch, s16 *out, int n);
 
+	void set_system_fx_mutes(unsigned mask)
+	{
+		if(mask == m_system_fx_mutes)
+			return;
+		// Stereo pairs on the master SWP30: REV 4/5, CHO 6/7, VAR 12/13.
+		m_system_fx_mutes = mask;
+		m_muted_buses = (mask & 1 ? 0x30 : 0) | (mask & 2 ? 0xc0 : 0) | (mask & 4 ? 0x3000 : 0);
+	}
+
 	// S-MU2000: エフェクトを C++ で鳴らす軽量モード（doc/native-dsp.md）。nullptr で切。
 	// full なら MEG そのものを回さず、乾いた音も C++ 側で混ぜる（そのぶん軽い）
 	void set_native_fx(smu2000::dsp::native_fx *fx, bool full = false, int mask = 15)
@@ -547,6 +556,8 @@ private:
 	std::array<s32,  0x10> m_melo = {};
 	std::array<s32,  0x10> m_meli = {};
 	std::array<s32,     4> m_adc = {};
+
+	unsigned m_system_fx_mutes = 0, m_muted_buses = 0;
 
 	// S-MU2000: 軽量モードの繋ぎ先（mu2000 が持っている）。ミキサから MEG への送りを
 	// 横取りして 0 にし、代わりに C++ 側の出力を DAC の手前で足す

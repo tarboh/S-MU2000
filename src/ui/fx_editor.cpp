@@ -481,6 +481,18 @@ void fx_editor::draw(xg::model &m, const xg_snapshot &, bridge &br)
 	else
 		std::snprintf(sub, sizeof(sub), "INSERTION %d  →  %s", slot, part < XG_PARTS + 2 ? part_name(part).c_str() : "OFF");
 	dl->AddText(ImVec2(pos.x + fs * 1.9f, pos.y + fs * 3.0f), IM_COL32(250, 250, 240, 150), sub);
+	// Keep the mute beside the slot name, clear of the type and help controls.
+	bool muted = false;
+	int connection = 0;
+	if (sys && (slot != 7 || (m.get(P("variation.connect"), 0, connection) && connection == 1))) {
+		const unsigned bit = 1u << (slot - 5);
+		muted = (br.system_fx_mutes() & bit) != 0;
+		ImGui::SetCursorScreenPos(ImVec2(pos.x + fs * 1.9f + ImGui::CalcTextSize(sub).x + fs * 1.2f, pos.y + fs * 2.75f));
+		ImGui::PushID(slot);
+		if (ImGui::Checkbox(UI_TEXT(fxe_mute, "Mute"), &muted))
+			br.toggle_system_fx_mute(bit);
+		ImGui::PopID();
+	}
 	// AD1 / AD2 のリンク。上の帯は種類・パート・説明で埋まっているので、パネルの「INSERTION n → ADn」の横に置く
 	if (m_partner) {
 		ImGui::SetCursorScreenPos(ImVec2(pos.x + fs * 1.9f + ImGui::CalcTextSize(sub).x + fs * 1.2f, pos.y + fs * 2.75f));
@@ -497,7 +509,7 @@ void fx_editor::draw(xg::model &m, const xg_snapshot &, bridge &br)
 		}
 	}
 	// 動作ランプ（インサーションはパートに掛かっていれば、システムエフェクトは種類があれば点く）
-	const bool lit = sys ? has_type && msb != 0 : part < XG_PARTS + 2;
+	const bool lit = sys ? has_type && msb != 0 && !muted : part < XG_PARTS + 2;
 	const ImVec2 lamp(end.x - fs * 2.2f, pos.y + fs * 1.8f);
 	if (lit)
 		dl->AddCircleFilled(lamp, fs * 0.9f, IM_COL32(255, 60, 40, 60), 24);

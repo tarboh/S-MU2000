@@ -4086,6 +4086,13 @@ void mu2000::vb_render_all()
 
 void mu2000::run_sample(s32 &left, s32 &right)
 {
+	// A song may switch Variation to insertion while its system mute is on.
+	// Follow the connection in RAM even when the editor is closed.
+	unsigned mutes = m_system_fx_mutes;
+	if ((mutes & 4u) && m_ram[xg::ram::VAR_BLOCK + xg::ram::VAR_CONNECT] != 1)
+		mutes &= ~4u;
+	m_swpm.set_system_fx_mutes(mutes);
+
 	if (m_vb_any)
 		vb_render_all();
 	plg_pump();

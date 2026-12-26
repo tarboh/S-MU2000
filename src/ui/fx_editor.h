@@ -28,6 +28,9 @@ public:
 	int default_width() const override  { return 1000; }
 	int default_height() const override { return 720; }
 	void draw(xg::model &m, const xg_snapshot &ram, bridge &br) override;
+	// The mutes are for comparing by ear in this window, and nothing else shows them.
+	// Drop them when it closes, like the part mutes in the overview.
+	void hidden(bridge &br) override { br.clear_system_fx_mutes(); }
 	// つまみ 1 つ。戻り値は「値が変わったか」。tooltip を切るとマウスのそばに説明を出さない（音色の窓は下の帯に出す）
 	// dim なら色を落として描く（触れないとき。操作は呼ぶ側が BeginDisabled で止める）
 	static bool knob(const char *id, int &v, int lo, int hi, float size, const char *label, const char *text, bool tooltip = true,

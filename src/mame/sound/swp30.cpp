@@ -3160,7 +3160,7 @@ void swp30_device::mixer_step(const std::array<s32, 0x40> &samples_per_chan)
 		if(mix < 0x40)
 			input = samples_per_chan[mix];
 		else if(mix < 0x50)
-			input = m_meg->m_m[0x20 | (mix & 0xf)];
+			input = (m_muted_buses & (1u << (mix & 0xf))) ? 0 : m_meg->m_m[0x20 | (mix & 0xf)];
 		else
 			input = m_meli[mix & 0xf];
 
@@ -3179,6 +3179,10 @@ void swp30_device::mixer_step(const std::array<s32, 0x40> &samples_per_chan)
 		for(int i = 0; i != 16; i++)
 			if(m_ext_bus[i])
 				m_meg->m_m[0x20 + i] = s32(std::clamp<s64>(s64(m_meg->m_m[0x20 + i]) + m_ext_bus[i], -0x7fffffffLL, 0x7fffffffLL));
+	// Gate the sends after adding external audio, before either DSP takes them.
+	// Otherwise a sound played entirely while muted can leave a tail on unmute.
+	for(unsigned bits = m_muted_buses; bits; bits &= bits - 1)
+		m_meg->m_m[0x20 + std::countr_zero(bits)] = 0;
 	// S-MU2000: 軽量モードでは、エフェクトへの送りを横取りして MEG には渡さない。
 	// MEG 側は無音を受けるので、出てくるのはこちらの C++ のエフェクトだけになる
 	if(m_native) {
@@ -4617,7 +4621,7 @@ void swp30_device::run_sample(s32 &left, s32 &right)
 			const float il = float(m_nsend[i][0]) / SCALE, ir = float(m_nsend[i][1]) / SCALE;
 			float ol = 0.0f, orr = 0.0f;
 			m_native->process(ID[i], il, ir, ol, orr);
-			const float g = m_native->ret(ID[i]);
+			const float g = (m_system_fx_mutes & (1u << i)) ? 0.0f : m_native->ret(ID[i]);
 			wl += ol * g;
 			wr += orr * g;
 		}
