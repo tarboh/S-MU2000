@@ -70,6 +70,9 @@ static std::atomic<int> g_live_instances{0};
 
 mu2000::mu2000()
 {
+	// Legacy opt-in for hosts without a command line. plugin.ini overrides it.
+	if (const char *v = std::getenv("S_MU2000_CH10_DRUMS"))
+		set_ch10_drums(std::strcmp(v, "1") == 0);
 	g_live_instances++;
 	// CPU。MAME は 7MHz の水晶を PLL で 4 倍していた
 	m_cpu = &m_config.make<sh7043a_device>(m_cpu_finder, 7000000u * 4);
@@ -1117,6 +1120,7 @@ void mu2000::start_devices()
 
 void mu2000::reset()
 {
+	ch10_rearm();
 	std::memset(m_cc_last, 0xff, sizeof(m_cc_last));
 	// ボードとのやり取りは起動のたびにやり直す
 	for (auto &q : m_plg_rx)
@@ -4604,6 +4608,7 @@ bool mu2000::load_state(const u8 *p, size_t n, std::string &err)
 		err = s.error();
 		return false;
 	}
+	ch10_rearm();
 	// MIDI OUT の途中の枠と溜めは保存していない。空から始める
 	m_tx_r = m_tx_w = 0;
 	m_tx_bit = -1;
