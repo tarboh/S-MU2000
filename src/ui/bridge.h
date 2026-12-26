@@ -254,6 +254,7 @@ public:
 	// Local monitoring only. Leave the song's XG parameters alone.
 	unsigned system_fx_mutes() const { return m_system_fx_mutes.load(std::memory_order_relaxed); }
 	void toggle_system_fx_mute(unsigned bit) { m_system_fx_mutes.fetch_xor(bit, std::memory_order_relaxed); }
+	void clear_system_fx_mutes() { m_system_fx_mutes.store(0, std::memory_order_relaxed); }
 
 	// 音源の中で消すパート（bit n = パート n）。一覧のミュート・ソロが入れる（mu2000::set_part_mute）
 	void set_part_mute(u64 mask) { m_part_mute.store(mask, std::memory_order_relaxed); }
