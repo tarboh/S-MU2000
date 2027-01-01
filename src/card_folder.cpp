@@ -51,6 +51,26 @@ bool fat_name(const std::string &name, std::string &out)
 	return true;
 }
 
+// カードの中の道（/ 区切り）を、フォルダーの下の道としてそのまま使ってよいか。
+// 点と空白だけの名前（. や ..）と、区切りやドライブに化ける字（円記号と :）、制御文字を断る。
+// 空白の入った名前などは firmware が作れるので、fat_name ほど厳しくは見ない
+bool safe_path(const std::string &path)
+{
+	size_t from = 0;
+	for (;;) {
+		const size_t slash = path.find('/', from);
+		const std::string part = path.substr(from, slash == std::string::npos ? std::string::npos : slash - from);
+		if (part.find_first_not_of(". ") == std::string::npos)
+			return false;
+		for (char c : part)
+			if (c == '\\' || c == ':' || u8(c) < 0x20)
+				return false;
+		if (slash == std::string::npos)
+			return true;
+		from = slash + 1;
+	}
+}
+
 bool read_file(const fs::path &p, std::vector<u8> &out)
 {
 	std::ifstream f(p, std::ios::binary);
@@ -170,7 +190,14 @@ bool sync(const std::vector<u8> &raw, const std::string &folder, int &written, s
 	if (!cardfs::list(raw, entries, err))
 		return false;
 	const fs::path root = to_path(folder);
+	std::string bad;
 	for (const cardfs::entry &e : entries) {
+		// **カードの名前をそのまま道にしない**。壊れたカードの名前に .. などが入っていると、フォルダーの外へ
+		// 書いてしまう。そのファイルだけ飛ばし、ほかは書き戻してから知らせる
+		if (!safe_path(e.path)) {
+			bad = e.path;
+			continue;
+		}
 		std::vector<u8> bytes;
 		if (!cardfs::read(raw, e.path, bytes, err))
 			return false;
@@ -195,6 +222,10 @@ bool sync(const std::vector<u8> &raw, const std::string &folder, int &written, s
 			return false;
 		}
 		written++;
+	}
+	if (!bad.empty()) {
+		err = "a file name on the card cannot be used: " + bad;
+		return false;
 	}
 	return true;
 }

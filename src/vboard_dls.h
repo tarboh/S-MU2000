@@ -168,7 +168,7 @@ inline wsmp read_wsmp(const std::vector<u8> &b, size_t p, size_t n)
 	w.fine = s16(rd16(b, p + 6));
 	w.gain_db = double(s32(rd32(b, p + 8))) / 655360.0;       // 1 が 655360 分の 1 dB。負が小さくする向き
 	const u32 loops = rd32(b, p + 16);
-	if (loops && cb >= 20 && cb + 16 <= n) {
+	if (loops && cb >= 20 && n >= 16 && cb <= n - 16) {   // cb + 16 と書くと u32 が一周する
 		w.loop = true;
 		w.loop_start = rd32(b, p + cb + 8);
 		w.loop_len = rd32(b, p + cb + 12);
@@ -181,11 +181,13 @@ inline void read_art(const std::vector<u8> &b, size_t p, size_t n, dls_art &a)
 {
 	if (n < 8)
 		return;
-	const u32 cb = rd32(b, p), count = rd32(b, p + 4);
-	for (u32 i = 0; i < count; i++) {
-		const size_t q = p + cb + size_t(i) * 12;
-		if (q + 12 > p + n)
-			break;
+	const u32 cb = rd32(b, p);
+	if (cb > n)
+		return;
+	// 塊に収まる数までにする。位置を足してから比べると、size_t が 32bit の版では一周して外を読む
+	const size_t count = std::min<size_t>(rd32(b, p + 4), (n - cb) / 12);
+	for (size_t i = 0; i < count; i++) {
+		const size_t q = p + cb + i * 12;
 		const u16 src = rd16(b, q), ctl = rd16(b, q + 2), dst = rd16(b, q + 4);
 		const s32 scale = s32(rd32(b, q + 8));
 		const double v = double(scale) / 65536.0;
@@ -270,9 +272,10 @@ inline std::shared_ptr<dls_bank> dls_load(const std::string &path, std::string &
 			if (is(b, p, "lins")) { lins_lo = p + 4; lins_hi = p + n; }
 			if (is(b, p, "wvpl")) { wvpl_lo = p + 4; wvpl_hi = p + n; }
 		} else if (is(b, id, "ptbl") && n >= 8) {
-			const u32 cb = rd32(b, p), count = rd32(b, p + 4);
-			for (u32 i = 0; i < count && p + cb + size_t(i) * 4 + 4 <= p + n; i++)
-				cues.push_back(rd32(b, p + cb + size_t(i) * 4));
+			const u32 cb = rd32(b, p);
+			const size_t count = cb > n ? 0 : std::min<size_t>(rd32(b, p + 4), (n - cb) / 4);   // read_art と同じ
+			for (size_t i = 0; i < count; i++)
+				cues.push_back(rd32(b, p + cb + i * 4));
 		}
 	});
 	if (!wvpl_hi || !lins_hi) {
