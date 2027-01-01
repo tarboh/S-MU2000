@@ -51,9 +51,12 @@ struct user_tex {
 	tex           *owner;   // emptied when the context takes the texture away
 };
 
+// The two lists and their lock are never destroyed, on purpose: the macOS app ends
+// through exit() with its window still up, and its static panel then hands its
+// pictures back after these would already be gone
 inline std::vector<user_tex> &user_textures()
 {
-	static std::vector<user_tex> all;
+	static auto &all = *new std::vector<user_tex>;
 	return all;
 }
 
@@ -63,7 +66,7 @@ inline std::vector<user_tex> &user_textures()
 // textures, so nothing here touches a context another thread is drawing with
 inline std::mutex &textures_lock()
 {
-	static std::mutex m;
+	static auto &m = *new std::mutex;
 	return m;
 }
 
@@ -81,7 +84,7 @@ struct retired_tex {
 
 inline std::vector<retired_tex> &retired_textures()
 {
-	static std::vector<retired_tex> all;
+	static auto &all = *new std::vector<retired_tex>;
 	return all;
 }
 
