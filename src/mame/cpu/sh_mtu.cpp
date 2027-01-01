@@ -546,4 +546,19 @@ void sh_mtu_channel_device::state(state_io &s)
 	s.v(m_last_clock_update); s.v(m_event_time);
 	s.v(m_phase); s.v(m_counter_cycle);
 	s.v(m_counter_incrementing); s.v(m_channel_active);
+
+	// S-MU2000: m_tgr_clearing は m_tgr の番号、m_clock_divider はずらす桁、m_counter_cycle は割る数。
+	// 数え下げは作っていない（update_counter が exit する）
+	if(!s.writing() && (m_tgr_clearing < TGR_CLEAR_EXT || m_tgr_clearing >= int(m_tgr.size()) ||
+	                    m_clock_divider < 0 || m_clock_divider > DIV_4096 - DIV_1 ||
+	                    m_counter_cycle < 1 || m_counter_cycle > 0x10000 || !m_counter_incrementing)) {
+		m_tgr_clearing = TGR_CLEAR_NONE;
+		m_clock_divider = 0;
+		m_phase = 0;
+		m_counter_cycle = 0x10000;
+		m_counter_incrementing = true;
+		m_channel_active = false;
+		m_event_time = 0;
+		s.reject("mtuch");
+	}
 }
