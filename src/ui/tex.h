@@ -85,10 +85,11 @@ inline std::vector<retired_tex> &retired_textures()
 	return all;
 }
 
-// Called by the window teardown (imgui_shell.h / imgui_shell_sdl.h) just
-// before DestroyContext: everything still registered goes away with the
-// context, and every owner is emptied so its destructor has nothing to do
-// (defined below, after tex is complete)
+// Called by the window teardown (imgui_shell.h / imgui_shell_sdl.h) between the
+// backend's Shutdown and DestroyContext. Shutdown frees the graphics object of
+// every texture still registered, so unregistering them before it would leak
+// them all. Everything still registered then goes away with the context, and
+// every owner is emptied so its destructor has nothing to do (defined below, after tex is complete)
 inline void drop_user_textures();
 
 // Once per frame, before anything is drawn. See tex::retire.
@@ -167,43 +168,27 @@ public:
 		forget();
 		if (!t)
 			return;
-		ImGuiContext *ctx = ImGui::GetCurrentContext();
 		std::lock_guard<std::mutex> lock(textures_lock());
 		std::vector<user_tex> &all = user_textures();
 		for (size_t i = 0; i < all.size(); i++) {
 			if (all[i].data != t)
 				continue;
-			ctx = all[i].ctx;
+			// The owner's context, which need not be the current one (a destructor
+			// runs wherever the owner dies): the frame count has to be its own
+			ImGuiContext *const ctx = all[i].ctx;
 			all.erase(all.begin() + long(i));
+			t->WantDestroyNextFrame = true;
+			retired_textures().push_back({ ctx, t, ImU64(ctx->FrameCount) });
 			break;
 		}
-		t->WantDestroyNextFrame = true;
-		retired_textures().push_back({ ctx, t, ImU64(ImGui::GetFrameCount()) });
 	}
 
-	// Teardown and layout reload, where nothing is drawing and there is no
-	// frame to be careful about. The re-upload path uses retire() above.
-	void release()
-	{
-		ImTextureData *t = m_data;
-		forget();
-		if (!t)
-			return;
-		std::lock_guard<std::mutex> lock(textures_lock());
-		std::vector<user_tex> &all = user_textures();
-		for (size_t i = 0; i < all.size(); i++) {
-			if (all[i].data != t)
-				continue;
-			ImGuiContext *prev = ImGui::GetCurrentContext();
-			ImGui::SetCurrentContext(all[i].ctx);
-			t->SetStatus(ImTextureStatus_WantDestroy);
-			ImGui::UnregisterUserTexture(t);
-			ImGui::SetCurrentContext(prev);
-			all.erase(all.begin() + long(i));
-			break;
-		}
-		IM_DELETE(t);
-	}
+	// The owner is going away (a layout reload, or a key symbol remade for a new
+	// panel size) while the window lives on. The graphics object belongs to the
+	// backend, and only the backend can free it, so this is retire() too:
+	// freeing the ImTextureData here would take away the only pointer to it and
+	// leave one texture behind on the GPU every time.
+	void release() { retire(); }
 
 	bool valid() const { return m_data != nullptr; }
 

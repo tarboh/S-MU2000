@@ -177,11 +177,12 @@ inline void dx11_stop(dx11_state &st)
 	if (st.imgui) {
 		ImGui::SetCurrentContext(st.imgui);
 		// 絵のテクスチャは panel が見ている。まだ panel があるうちに
-		// 登録を消さないと、窓のあとで panel が残る場合に参照が残る
-		im::drop_user_textures();
+		// 登録を消さないと、窓のあとで panel が残る場合に参照が残る。
+		// GPU の側を片付けるのは Shutdown なので、登録を消すのはそのあと
 		ImGui_ImplDX11_Shutdown();
 		if (st.swap)
 			ImGui_ImplWin32_Shutdown();
+		im::drop_user_textures();
 		ImGui::DestroyContext(st.imgui);
 		st.imgui = nullptr;
 	}
@@ -337,8 +338,8 @@ inline void metal_stop(ImGuiContext *&ctx)
 	if (!ctx)
 		return;
 	ImGui::SetCurrentContext(ctx);
-	im::drop_user_textures();      // the panel's textures, see dx11_stop
 	ImGui_ImplMetal_Shutdown();
+	im::drop_user_textures();      // the panel's textures, see dx11_stop
 	ImGui::DestroyContext(ctx);
 	ctx = nullptr;
 }

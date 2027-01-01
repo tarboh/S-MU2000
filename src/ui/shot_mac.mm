@@ -109,8 +109,8 @@ int write_shot_metal(int w, int h, std::vector<u8> &rgba, bool grid, bool lcd_on
 		px[2] = r;
 	}
 
-	im::drop_user_textures();
 	ImGui_ImplMetal_Shutdown();
+	im::drop_user_textures();
 	ImGui::DestroyContext(ctx);
 	return 1;
 }
