@@ -130,6 +130,9 @@ Open it with `Player` on the bar at the top of the window (or `--player-window`)
 seek, step between songs and loop (issue #124). `Play MIDI file...` in the menu, files dropped on a window and `--play`
 all add to this list before playing, so whichever way a song starts it can be controlled here.
 
+* **Play channel 10 as drums** forces bank MSB (CC0) values 0–63 to 127 on port A, channel 10, even after XG System On.
+  Use it if you hear a piano or silence where you expect drums. Switching it on or off reapplies the song's settings at the current position.
+  It affects only player playback, leaves the file untouched and starts off each time you launch the application.
 * **Reset songs without an initial reset** (on by default): if the file has no GM, GM2, GS or XG reset before its
   first sounding note, the player sends XG System On and waits 300 ms before starting the song or restoring events on a seek.
 * **The list**: `Add files...` picks any number of files (or type a path in the box below and press `Add`).

@@ -1,6 +1,7 @@
 // license:BSD-3-Clause
 
 #include "player.h"
+#include "player_drums.h"
 #include "bend_thinner.h"
 
 #include <algorithm>
@@ -421,6 +422,8 @@ void player::run(bridge &br)
 				wait(0.005);
 		};
 		begin_song();
+		player_drums drums(events);
+		drums.set(a10_drums());
 
 		// ---- 流す
 		bend_thinner thinner;   // set_thin_bends のとき
@@ -436,7 +439,10 @@ void player::run(bridge &br)
 				break;
 
 			// 頭出し: 鳴っている音を止め、行き先までの設定を追いかけてから続きを流す
-			const double to_sec = m_seek.exchange(-1.0);
+			double to_sec = m_seek.exchange(-1.0);
+			// Use the player clock and honor a simultaneous explicit seek.
+			if (drums.set(a10_drums()) && to_sec < 0.0)
+				to_sec = pos;
 			if (to_sec >= 0.0) {
 				m_state.store(int(state::chasing), std::memory_order_relaxed);
 				all_off(br);
