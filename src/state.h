@@ -39,6 +39,15 @@ public:
 	void set_version(u32 v) { m_version = v; }
 	bool ok() const      { return m_ok; }
 	const std::string &error() const { return m_err; }
+	// 読んだ値が、ありえない範囲だったとき。状態は DAW のプロジェクトやプリセットから来るので、中身は信用しない。
+	// **配列の番号や大きさに使う値は、読んだ側が確かめて安全な値に直したうえで**これを呼ぶ
+	// （読み戻しは失敗になるが、機械はそのあとも動き続けるので、直さずに残すと外を読み書きする）
+	void reject(const char *name)
+	{
+		char m[80];
+		std::snprintf(m, sizeof(m), CLI_T("a value is out of range (in %s)", "値が範囲の外（%s の中）"), name);
+		fail(m);
+	}
 
 	// 生のバイト列。書くときは足し、読むときは埋める
 	void raw(void *p, size_t n)
@@ -49,7 +58,7 @@ public:
 			const u8 *b = static_cast<const u8 *>(p);
 			m_out->insert(m_out->end(), b, b + n);
 		} else {
-			if (m_at + n > m_len) {
+			if (n > m_len - m_at) {
 				fail(CLI_T("ran out of data", "足りない"));
 				return;
 			}

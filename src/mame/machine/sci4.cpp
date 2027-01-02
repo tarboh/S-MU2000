@@ -403,4 +403,14 @@ void sci4_device::state(state_io &s)
 	s.stdarr(m_rdr); s.stdarr(m_rsr); s.stdarr(m_rdr_full);
 	s.stdarr(m_rx_step); s.stdarr(m_rx_active);
 	s.v(m_targets);
+
+	// S-MU2000: タイマーの param は口の番号で、tx_tick・rx_tick が配列の番号に使う。タイマーそのものは
+	// machine の state_sync が先に読み戻している。一度も掛けていなければ 0 のまま
+	if(!s.writing())
+		for(u32 i=0; i != 4; i++)
+			for(emu_timer *t : { m_tx_timer[i], m_rx_timer[i] })
+				if(t && t->param() != s32(i) && (t->param() != 0 || t->scheduled())) {
+					t->adjust(attotime::never, s32(i));
+					s.reject("sci4");
+				}
 }

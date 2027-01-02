@@ -23,7 +23,7 @@ void read_wave(const std::vector<u8> &f, size_t at, size_t end, std::vector<wave
 		const u8 *c = &f[at];
 		const u32 len = rd32(c + 4);
 		const size_t body = at + 8;
-		if (body + len > end)
+		if (len > end - body)       // 足す前に比べる。body + len は、size_t が 32bit の版で一周する
 			break;
 		if (is(c, "fmt ") && len >= 16) {
 			w.channels = std::max<u16>(1, rd16(&f[body + 2]));
@@ -33,7 +33,7 @@ void read_wave(const std::vector<u8> &f, size_t at, size_t end, std::vector<wave
 			const u32 cb = rd32(&f[body]);
 			w.unity = rd16(&f[body + 4]);
 			const u32 loops = rd32(&f[body + 16]);
-			if (loops && cb + 16 <= len) {
+			if (loops && len >= 16 && cb <= len - 16) {   // cb + 16 と書くと u32 が一周する
 				const size_t lp = body + cb;
 				w.loop = true;
 				w.loop_start = rd32(&f[lp + 8]);
@@ -47,7 +47,9 @@ void read_wave(const std::vector<u8> &f, size_t at, size_t end, std::vector<wave
 			size_t i = body + 4;
 			while (i + 8 <= body + len) {
 				const u32 l = rd32(&f[i + 4]);
-				if (is(&f[i], "INAM") && i + 8 + l <= body + len) {
+				if (l > body + len - (i + 8))
+					break;
+				if (is(&f[i], "INAM")) {
 					std::string n(reinterpret_cast<const char *>(&f[i + 8]), l);
 					while (!n.empty() && (n.back() == '\0' || n.back() == ' '))
 						n.pop_back();
@@ -72,7 +74,7 @@ void walk(const std::vector<u8> &f, size_t at, size_t end, std::vector<wave> &ou
 		const u8 *c = &f[at];
 		const u32 len = rd32(c + 4);
 		const size_t body = at + 8;
-		if (body + len > end)
+		if (len > end - body)       // 足す前に比べる。body + len は、size_t が 32bit の版で一周する
 			break;
 		if ((is(c, "LIST") || is(c, "RIFF")) && len >= 4) {
 			if (is(&f[body], "wave"))
@@ -100,7 +102,10 @@ bool parse(const std::vector<u8> &file, std::vector<wave> &out, std::string &err
 std::vector<s16> pcm(const std::vector<u8> &file, const wave &w)
 {
 	std::vector<s16> out;
-	if (w.data_offset + w.data_bytes > file.size())
+	if (w.data_offset > file.size() || w.data_bytes > file.size() - w.data_offset)
+		return out;
+	// 読めるのは 8bit と 16bit だけ。frames は bits から数えているので、ほかの形式を 16bit として読むと外へ出る
+	if (w.bits != 8 && w.bits != 16)
 		return out;
 	const u8 *d = &file[w.data_offset];
 	out.resize(w.frames);

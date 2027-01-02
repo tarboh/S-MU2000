@@ -4800,8 +4800,10 @@ void swp30_device::state(state_io &s)
 	{
 		u32 n = u32(m_reverb_ram.size());
 		s.v(n);
-		if (!s.writing())
-			m_reverb_ram.resize(n);
+		// **大きさは変えない**（いつも 2^18 語）。縮むと MEG が外を読み書きし、伸びると場所が移って
+		// m_reverb_cache が古い場所を指したままになる。違う大きさの状態は読まない
+		if (n != m_reverb_ram.size())
+			s.reject("swp30 reverb ram");
 		s.mem(m_reverb_ram.data(), m_reverb_ram.size() * sizeof(u16));
 	}
 
@@ -4826,6 +4828,21 @@ void swp30_device::state(state_io &s)
 			m_meg->m_swp = nullptr;   // 保存の中には入れない
 		s.v(*m_meg);
 		m_meg->m_swp = keep;
+		// 遅延の輪の位置とレジスタの番号は、配列の番号にそのまま使う。m_decoded は m_program から解き直す
+		// （下の m_meg_ops_stale）ので見なくてよい
+		if (!s.writing()) {
+			meg_state &m = *m_meg;
+			bool good = m.m_delay_3 < 3 && m.m_delay_2 < 2 && m.m_pc < 0x180 && m.m_program_address < 0x180;
+			for (u8 r : m.m_mw_reg) good = good && r < m.m_m.size();
+			for (u8 r : m.m_rw_reg) good = good && r < m.m_r.size();
+			if (!good) {
+				m.m_delay_3 = m.m_delay_2 = 0;
+				m.m_pc = m.m_program_address = 0;
+				m.m_mw_reg.fill(0);
+				m.m_rw_reg.fill(0);
+				s.reject("meg");
+			}
+		}
 	}
 	s.v(m_meg_program_changed);
 	if (!s.writing())

@@ -608,7 +608,12 @@ void sh_sci_device::tx_async_step()
 		break;
 
 	default:
-		abort();
+		// S-MU2000: 動きの無いまま時計だけ回っている（壊れた状態を読み戻したとき）。MAME は abort() で、
+		// プラグインではホストごと落ちる。その口を止める
+		m_tx_state = ST_IDLE;
+		m_tx_bit = 0;
+		clock_stop(CLK_TX);
+		break;
 	}
 	LOGMASKED(LOG_STATE, "            -> state=%s bit=%d\n", state_names[m_tx_state], m_tx_bit);
 }
@@ -753,7 +758,11 @@ void sh_sci_device::rx_async_step()
 		break;
 
 	default:
-		abort();
+		// S-MU2000: 動きの無いまま時計だけ回っている（壊れた状態を読み戻したとき）。上と同じ
+		m_rx_state = ST_IDLE;
+		m_rx_bit = 0;
+		clock_stop(CLK_RX);
+		break;
 	}
 	LOGMASKED(LOG_STATE, "            -> state=%s, bit=%d\n", state_names[m_rx_state], m_rx_bit);
 }
@@ -797,4 +806,11 @@ void sh_sci_device::state(state_io &s)
 	s.v(m_rdr); s.v(m_tdr); s.v(m_smr); s.v(m_scr); s.v(m_ssr);
 	s.v(m_brr); s.v(m_rsr); s.v(m_tsr);
 	s.v(m_clock_event); s.v(m_clock_step); s.v(m_divider);
+
+	// S-MU2000: m_divider は割る数（clock_start）。device_reset が必ず入れるので、0 の状態は壊れている
+	if(!s.writing() && m_divider == 0) {
+		m_divider = 2 << (2*(m_smr & SMR_CKS));      // clock_update と同じ計算
+		m_divider *= m_brr+1;
+		s.reject("sci");
+	}
 }

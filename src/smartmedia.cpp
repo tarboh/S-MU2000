@@ -534,7 +534,10 @@ u8 smartmedia::data_r()
 	case mode::read: {
 		if (m_page >= m_pages)
 			return 0xff;
-		const u8 v = m_data[size_t(m_page) * page_bytes() + m_column];
+		const size_t at = size_t(m_page) * page_bytes() + m_column;
+		if (at >= m_data.size())
+			return 0xff;             // 書く命令で 1 ページ溜め切ったあと、番地を送らずに最後のページを読んだとき
+		const u8 v = m_data[at];
 		m_column++;
 		if (m_column >= page_bytes()) {
 			// 次のページへ続けて読む。予備だけを読む命令（50）なら次の予備から
@@ -585,7 +588,8 @@ void smartmedia::command(u8 c)
 		m_addr_count = 0;
 		break;
 	case 0xd0:                                   // 消す
-		if (m_mode == mode::erase && !write_protected) {
+		// 無い番地は消さない。大きな番地だと、size_t が 32bit の版では base が一周して別のブロックを消す
+		if (m_mode == mode::erase && !write_protected && m_page < m_pages) {
 			const u32 block = m_page / PAGES_PER_BLOCK;
 			const size_t base = size_t(block) * PAGES_PER_BLOCK * page_bytes();
 			if (base < m_data.size())
@@ -649,6 +653,15 @@ void smartmedia::state(state_io &s)
 		m_buf.resize(std::min<u32>(n, 4096));
 	if (!m_buf.empty())
 		s.mem(m_buf.data(), m_buf.size());
+
+	// m_column は m_data・m_buf の番号に使う。m_buf は、書く命令のあいだは必ず 1 ページぶんある
+	if (!s.writing() && (md > u8(mode::erase) || m_column > page_bytes() || n > page_bytes() ||
+	                     (m_mode == mode::program && n != page_bytes()))) {
+		m_mode = mode::idle;
+		m_column = 0;
+		m_buf.clear();
+		s.reject("smartmedia");
+	}
 }
 
 } // namespace smu2000

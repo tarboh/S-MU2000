@@ -6,9 +6,17 @@
 #include "ui/bend_thinner.h"
 #include "ui/player_drums.h"
 #include "smf.h"
+#include "wav_in.h"
+#include "m2a.h"
+#include "vboard_dls.h"
+#include "card_folder.h"
+#include "smartmedia.h"
+#include "mame/video/hd44780.h"
 #include "ui/font_check.h"
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -234,6 +242,181 @@ static void check_font_parses()
 	            ui::font_parses(junk.data(), junk.size()), ui::font_parses(glyf.data(), 40));
 }
 
+// 壊れたファイルで、落ちない・固まらない・外を読まないか。どれも前は落ちるか固まるかした形
+static void check_broken_files()
+{
+	using bytes = std::vector<u8>;
+	auto smf_ok = [](u16 div, const bytes &track) {
+		bytes f = { 'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, u8(div >> 8), u8(div), 'M', 'T', 'r', 'k', 0, 0, 0, u8(track.size()) };
+		f.insert(f.end(), track.begin(), track.end());
+		std::vector<smf::event> ev;
+		std::string err;
+		smf::song_meta meta;
+		return smf::load_from_memory(f.data(), f.size(), ev, err, &meta) ? int(ev.size()) : -1;
+	};
+	// 長さが 64bit いっぱい（足すと位置が 1 戻る）
+	const bytes huge = { 0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f };
+	bytes meta_huge = { 0, 0xff, 0x01 }, sysex_huge = { 0, 0xf0 };
+	meta_huge.insert(meta_huge.end(), huge.begin(), huge.end());
+	sysex_huge.insert(sysex_huge.end(), huge.begin(), huge.end());
+	std::printf("壊れた MIDI: 種類の手前で切れた %d・テンポが切れた %d・口が切れた %d・メタの長さ %d・SysEx の長さ %d・分解能 0 は %d\n",
+	            smf_ok(480, { 0, 0xff }), smf_ok(480, { 0, 0xff, 0x51, 3 }), smf_ok(480, { 0, 0xff, 0x21, 1 }),
+	            smf_ok(480, meta_huge), smf_ok(480, sysex_huge), smf_ok(0, { 0, 0x90, 60, 100 }));
+
+	auto le32 = [](bytes &b, u32 v) { for (int i = 0; i < 4; i++) b.push_back(u8(v >> (8 * i))); };
+	auto chunk = [&le32](const char *id, const bytes &d) {
+		bytes b(id, id + 4);
+		le32(b, u32(d.size()));
+		b.insert(b.end(), d.begin(), d.end());
+		return b;
+	};
+	bytes wav = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'j', 'u', 'n', 'k' };
+	le32(wav, 0xfffffff8);                 // 8 + 長さが u32 で 0 になる
+	smu2000::wav_data w;
+	std::string err;
+	const bool wav_ok = smu2000::parse_wav(wav, w, err);
+
+	// wsmp の大きさが u32 で一周するもの、8bit でも 16bit でもない形式
+	bytes smp;
+	le32(smp, 0xfffffff0); le32(smp, 60); le32(smp, 0); le32(smp, 0); le32(smp, 1);
+	const bytes fmt = { 1, 0, 1, 0, 0x44, 0xac, 0, 0, 0x44, 0xac, 0, 0, 1, 0, 4, 0 };   // 4bit
+	bytes body = { 'w', 'a', 'v', 'e' };
+	for (const bytes &c : { chunk("fmt ", fmt), chunk("wsmp", smp), chunk("data", bytes(64, 0x55)) })
+		body.insert(body.end(), c.begin(), c.end());
+	bytes riff = { 'D', 'L', 'S', ' ' };
+	const bytes list = chunk("LIST", body);
+	riff.insert(riff.end(), list.begin(), list.end());
+	const bytes m2a = chunk("RIFF", riff);
+	std::vector<smu2000::m2a::wave> waves;
+	const bool m2a_ok = smu2000::m2a::parse(m2a, waves, err) && waves.size() == 1;
+	std::printf("壊れた WAV %d・M2A: 声 %d・ループ %d・4bit の中身 %zu・DLS のループ %d\n", int(wav_ok), int(m2a_ok),
+	            m2a_ok ? int(waves[0].loop) : -1, m2a_ok ? smu2000::m2a::pcm(m2a, waves[0]).size() : 0,
+	            int(smu2000::vboard::dls_detail::read_wsmp(smp, 0, smp.size()).loop));
+
+	// 塊の長さが一周するもの。size_t が 32bit の版だけで、位置が進まずに固まったり、外を読んだりした
+	bytes wrap = { 'j', 'u', 'n', 'k' };
+	le32(wrap, 0xfffffff8);
+	bytes inam = { 'I', 'N', 'A', 'M' };
+	le32(inam, 0xfffffff8);
+	// 読める波形の後ろ（または INFO の中）に、その塊を置く。波形はそのまま 1 つ読めるはず
+	auto waves_in = [&](const bytes &in_info, const bytes &in_wave, const bytes &in_riff) {
+		bytes info = { 'I', 'N', 'F', 'O' }, wave = { 'w', 'a', 'v', 'e' }, top = { 'D', 'L', 'S', ' ' };
+		info.insert(info.end(), in_info.begin(), in_info.end());
+		for (const bytes &c : { chunk("data", bytes(64, 0x55)), chunk("LIST", info), in_wave })
+			wave.insert(wave.end(), c.begin(), c.end());
+		for (const bytes &c : { chunk("LIST", wave), in_riff })
+			top.insert(top.end(), c.begin(), c.end());
+		std::vector<smu2000::m2a::wave> out;
+		return smu2000::m2a::parse(chunk("RIFF", top), out, err) ? int(out.size()) : -1;
+	};
+	std::printf("M2A の塊の長さが一周する: 外側 %d・波形の中 %d・INFO の中 %d・名前 %d\n",
+	            waves_in({}, {}, wrap), waves_in({}, wrap, {}), waves_in(wrap, {}, {}), waves_in(inam, {}, {}));
+
+	// 結線の表の位置が一周して手前に戻るもの。手前に置いた左右の値を読まないこと
+	bytes art = { 0, 0, 0, 0, 4, 0, 0, 0 };
+	le32(art, 500u << 16);
+	art.resize(16);
+	le32(art, 0xfffffff0); le32(art, 1);
+	smu2000::vboard::dls_art got;
+	smu2000::vboard::dls_detail::read_art(art, 16, 8, got);
+
+	// data の長さが残りより大きい WAV は、ある所まで読む
+	bytes cut = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E' };
+	const bytes fmt16 = chunk("fmt ", { 1, 0, 1, 0, 0x44, 0xac, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0 });
+	cut.insert(cut.end(), fmt16.begin(), fmt16.end());
+	cut.insert(cut.end(), { 'd', 'a', 't', 'a' });
+	le32(cut, 0xfffffff8);
+	cut.resize(cut.size() + 20, 0);
+	const bool cut_ok = smu2000::parse_wav(cut, w, err);
+	std::printf("DLS の結線の位置が一周する: 左右 %.1f・data が切れた WAV: %d（%zu サンプル）\n", got.pan, int(cut_ok), w.frames());
+}
+
+// カードのファイル名に .. が入っていても、フォルダーの外へ書かないか。ほかのファイルは書き戻すか
+static void check_card_names()
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path base = fs::temp_directory_path(ec) / ("smu-verify-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+	const fs::path in = base / "a" / "b";
+	if (ec || !fs::create_directories(in, ec)) {
+		std::printf("カードの名前: 一時フォルダーを作れない\n");
+		return;
+	}
+	smu2000::smartmedia card;
+	std::vector<smu2000::smartmedia::root_file> files(2);
+	files[0].name = "GOODFILE.TXT";
+	files[1].name = "XXXXXXXX.TXT";
+	for (auto &f : files)
+		f.bytes = { 'h', 'i' };
+	card.create(16);
+	card.format(files);
+	std::vector<u8> raw = card.raw();
+	for (size_t i = 0; i + 8 <= raw.size(); i++)
+		if (!std::memcmp(&raw[i], "XXXXXXXX", 8))
+			std::memcpy(&raw[i], "../../X ", 8);
+	int written = 0;
+	std::string err;
+	const std::u8string u = in.u8string();
+	const std::string utf8(u.begin(), u.end());
+	const bool ok = smu2000::cardfolder::sync(raw, utf8, written, err);
+	std::printf("カードの名前: 書き戻し %d・書いた数 %d・普通のファイル %d・フォルダーの外 %d\n", int(ok), written,
+	            int(fs::exists(in / "GOODFILE.TXT", ec)), int(fs::exists(base / "X.TXT", ec)));
+	fs::remove_all(base, ec);       // この関数が上で作ったもの
+}
+
+// 状態の中の番号や大きさがありえない値でも、外を読み書きしないか。読み戻しは失敗し、そのあとも動くこと
+static void check_broken_state(swp30_device &swp)
+{
+	hd44780_device lcd;
+	lcd.reset();
+	std::vector<u8> st;
+	state_io out(st);
+	out.set_version(17);
+	lcd.state(out);
+	// m_ac は 7 つ並んだ int の先頭（m_ac から m_data_len まで）で、そのあとに bool 5 つと u8 2 つ
+	const size_t ac = st.size() - 7 - 7 * sizeof(int);
+	int good = 0, bad = 0;
+	for (int v : { 0, 0x67, 0x7f, 0x80, -1, 0x12345678 }) {
+		std::vector<u8> x = st;
+		std::memcpy(&x[ac], &v, sizeof(v));
+		state_io io(x.data(), x.size());
+		io.set_version(17);
+		hd44780_device d;
+		d.reset();
+		d.state(io);
+		d.data_w(0x41);
+		d.data_r();
+		d.render();
+		(io.ok() ? good : bad)++;
+	}
+	std::printf("壊れた状態（液晶の番地）: 読めた %d・断った %d\n", good, bad);
+
+	st.clear();
+	state_io sw(st);
+	sw.set_version(17);
+	swp.state(sw);
+	// リバーブ RAM の大きさ（2^18 語）を書き換える
+	size_t at = 0;
+	const u32 words = 1 << 18;
+	while (at + 4 <= st.size() && std::memcmp(&st[at], &words, 4))
+		at++;
+	int sizes[3] = {}, k = 0;
+	for (u32 n : { words, 1u, words * 2 }) {
+		std::vector<u8> x = st;
+		std::memcpy(&x[at], &n, 4);
+		x.resize(x.size() + words * 2);
+		state_io io(x.data(), x.size());
+		io.set_version(17);
+		swp30_device d;
+		d.state(io);
+		s32 l = 0, r = 0;
+		for (int i = 0; i < 100; i++)
+			d.run_sample(l, r);
+		sizes[k++] = io.ok();
+	}
+	std::printf("壊れた状態（リバーブ RAM の大きさ）: 正しい %d・縮めた %d・伸ばした %d\n", sizes[0], sizes[1], sizes[2]);
+}
+
 int main()
 {
 	std::vector<u8>  wave(64 * 1024 * 1024, 0);   // 波形 ROM 相当のダミー
@@ -276,6 +459,9 @@ int main()
 		return 1;
 	}
 	check_font_parses();
+	check_broken_files();
+	check_card_names();
+	check_broken_state(swp);
 
 	// Roland の液晶のデータ（F0 41 10 45 12）だけを抜き、GS リセット（F0 41 10 42 12）と XG（F0 43）は通す
 	{

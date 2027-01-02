@@ -48,7 +48,11 @@ inline bool parse_wav(const std::vector<u8> &b, wav_data &out, std::string &err)
 			data = o + 8;
 			data_len = std::min<size_t>(len, b.size() - data);
 		}
-		o += 8 + len + (len & 1);
+		// 残りより長い塊はここで終わり（data は上で残りまでに切って読んである）。**足す前に比べる**。
+		// 足してから比べると、size_t が 32bit の版では一周して、同じ所を読み続ける
+		if (len > b.size() - (o + 8))
+			break;
+		o += 8 + size_t(len) + (len & 1);
 	}
 	if (!data || !chans || !rate) {
 		err = "no audio data in the WAV file";
@@ -96,7 +100,7 @@ inline std::vector<s16> wav_for_sampling(const wav_data &w, sampling::source src
 		return src == sampling::source::ad1 ? a[i] : src == sampling::source::ad2 ? b[i] : a[i] + b[i];
 	};
 	const double step = double(w.rate) / double(sampling::SAMPLE_RATE);
-	const size_t n = std::min(max_frames, size_t(double(w.frames()) / step));
+	const size_t n = size_t(std::min(double(max_frames), double(w.frames()) / step));
 	out.resize(n);
 	for (size_t i = 0; i < n; i++) {
 		const double pos = double(i) * step;

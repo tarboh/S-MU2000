@@ -251,7 +251,8 @@ void sh_adc_device::timeout(u64 current_time)
 	}
 
 	if(m_mode & ROTATE) {
-		if(m_channel != m_end_channel) {
+		// S-MU2000: 変換の途中で ADCSR の終わりの口を今より手前に書き換えると、!= では止まらず m_addr の外まで進む
+		if(m_channel < m_end_channel) {
 			m_channel++;
 			sampling();
 			conversion_wait(false, false, current_time);
@@ -388,4 +389,15 @@ void sh_adc_device::state(state_io &s)
 	s.v(m_mode); s.v(m_channel); s.v(m_count);
 	s.v(m_analog_powered); s.v(m_adtrg);
 	s.v(m_next_event);
+
+	// S-MU2000: 口の番号は m_addr の番号に使う。COUNTED は誰も立てない（get_channel_index が abort する）
+	if(!s.writing()) {
+		auto port_ok = [](int c) { return c >= 0 && c < 8; };
+		if(!port_ok(m_channel) || !port_ok(m_start_channel) || !port_ok(m_end_channel) || ((m_mode | m_start_mode) & COUNTED)) {
+			m_channel = m_start_channel = m_end_channel = 0;
+			m_mode = m_start_mode = IDLE;
+			m_next_event = 0;
+			s.reject("adc");
+		}
+	}
 }

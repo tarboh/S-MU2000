@@ -552,6 +552,7 @@ public:
 	bool  scheduled() const { return m_expire != ~u64(0); }
 	u64   expire_cycles() const { return m_expire; }
 	void  fire() { m_expire = ~u64(0); if (m_cb) m_cb(m_param); }
+	s32   param() const { return m_param; }
 
 	// 状態の保存と復元。呼び先（m_cb）は組み立て直せるので写さない
 	template <typename IO> void state_sync(IO &s) { s.v(m_expire); s.v(m_param); }

@@ -3,6 +3,7 @@
 #include "card_fs.h"
 
 #include <map>
+#include <set>
 
 namespace smu2000::cardfs {
 
@@ -89,12 +90,13 @@ struct volume {
 
 	bool chain_end(u32 c) const { return c < 2 || c >= (fat16 ? 0xfff8u : 0xff8u); }
 
-	// クラスタの鎖を size バイトまで読む（size が 0 なら鎖の終わりまで。ディレクトリ用）
+	// クラスタの鎖を size バイトまで読む（size が 0 なら鎖の終わりまで。ディレクトリ用）。
+	// 鎖が輪になった壊れたカードでも、カードの大きさを超えては読まない
 	void read_chain(u32 c, u32 size, std::vector<u8> &out) const
 	{
 		out.clear();
 		std::vector<u8> s;
-		for (u32 guard = 0; !chain_end(c) && guard < 65536 && (!size || out.size() < size); guard++) {
+		for (u32 guard = 0; !chain_end(c) && guard < 65536 && out.size() < raw.size() && (!size || out.size() < size); guard++) {
 			for (u32 i = 0; i < spc; i++) {
 				sector(data_start + (c - 2) * spc + i, s);
 				out.insert(out.end(), s.begin(), s.end());
@@ -105,7 +107,8 @@ struct volume {
 			out.resize(size);
 	}
 
-	void walk(const std::vector<u8> &dir, const std::string &prefix, std::vector<entry> &out, int depth) const
+	// seen は入ったことのあるディレクトリ。自分や親を指す壊れたディレクトリを何度もたどらない
+	void walk(const std::vector<u8> &dir, const std::string &prefix, std::vector<entry> &out, int depth, std::set<u32> &seen) const
 	{
 		for (size_t i = 0; i + 32 <= dir.size(); i += 32) {
 			const u8 *e = &dir[i];
@@ -123,10 +126,10 @@ struct volume {
 			const std::string full = prefix + name + (ext.empty() ? "" : "." + ext);
 			const u32 clus = rd16(e + 26);
 			if (e[11] & 0x10) {
-				if (depth < 8) {
+				if (depth < 8 && seen.insert(clus).second) {
 					std::vector<u8> sub;
 					read_chain(clus, 0, sub);
-					walk(sub, full + "/", out, depth + 1);
+					walk(sub, full + "/", out, depth + 1, seen);
 				}
 				continue;
 			}
@@ -155,7 +158,8 @@ bool list(const std::vector<u8> &raw, std::vector<entry> &out, std::string &err)
 		return false;
 	std::vector<u8> r;
 	v.root(r);
-	v.walk(r, "", out, 0);
+	std::set<u32> seen;
+	v.walk(r, "", out, 0, seen);
 	return true;
 }
 
@@ -168,7 +172,8 @@ bool read(const std::vector<u8> &raw, const std::string &path, std::vector<u8> &
 	std::vector<u8> r;
 	v.root(r);
 	std::vector<entry> all;
-	v.walk(r, "", all, 0);
+	std::set<u32> seen;
+	v.walk(r, "", all, 0, seen);
 	for (const entry &e : all)
 		if (e.path == path) {
 			v.read_chain(e.cluster, e.size, out);

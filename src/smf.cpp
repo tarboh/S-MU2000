@@ -204,22 +204,23 @@ bool load_from_memory(const u8 *data, size_t size, std::vector<event> &out, std:
 	const u16 ntrk = be16(&d[10]);
 	const u16 div  = be16(&d[12]);
 	if (div & 0x8000) { err = CLI_T("MIDI files in SMPTE time are not supported", "SMPTE 単位の MIDI には未対応"); return false; }
+	if (!div) { err = CLI_T("The MIDI file has no time resolution (0 ticks per beat)", "MIDI の分解能が 0（1 拍が 0 tick）で、時刻を決められない"); return false; }
 
 	if (meta) {
 		*meta = song_meta{};
-		meta->ppq = div ? div : 480;
+		meta->ppq = div;
 	}
 	// まずは全トラックを (tick, バイト列) で集める
 	struct raw { u64 tick; std::vector<u8> bytes; bool tempo; u32 usec; u8 port; };
 	std::vector<raw> all;
 
-	size_t pos = 8 + be32(&d[4]);
+	// 長さは u32 いっぱいまで書ける。32bit の版（wasm など）で位置が一周しないよう、残りと比べてから足す
+	size_t pos = 8 + std::min<size_t>(be32(&d[4]), n - 8);
 	for (u16 t = 0; t < ntrk && pos + 8 <= n; t++) {
 		if (std::memcmp(&d[pos], "MTrk", 4)) break;
-		const size_t len = be32(&d[pos + 4]);
 		size_t p = pos + 8;
-		const size_t end = std::min(p + len, n);
-		pos = p + len;
+		const size_t end = p + std::min<size_t>(be32(&d[pos + 4]), n - p);
+		pos = end;
 
 		u64 tick = 0;
 		u8  running = 0;
@@ -242,9 +243,12 @@ bool load_from_memory(const u8 *data, size_t size, std::vector<event> &out, std:
 			else p++;
 
 			if (status == 0xff) {                 // メタイベント
+				if (p >= end) break;             // 種類の手前で切れている
 				const u8 type = d[p++];
 				u64 l = 0;
 				while (p < end) { l = (l << 7) | (d[p] & 0x7f); if (!(d[p++] & 0x80)) break; }
+				// 長さが残りより大きいのは壊れたファイル。残りまでにする（足すと位置が一周して、前へ戻ったり外を読んだりする）
+				l = std::min<u64>(l, end - p);
 				if (type == 0x51 && l == 3)
 					all.push_back({ tick, {}, true,
 					                (u32(d[p]) << 16) | (d[p+1] << 8) | d[p+2], 0 });
@@ -292,6 +296,8 @@ bool load_from_memory(const u8 *data, size_t size, std::vector<event> &out, std:
 			if (status == 0xf0 || status == 0xf7) {   // システムエクスクルーシブ
 				u64 l = 0;
 				while (p < end) { l = (l << 7) | (d[p] & 0x7f); if (!(d[p++] & 0x80)) break; }
+				// 長さが残りより大きいのは壊れたファイル。残りまでにする（足すと位置が一周して、前へ戻ったり外を読んだりする）
+				l = std::min<u64>(l, end - p);
 				std::vector<u8> b;
 				if (status == 0xf0) b.push_back(0xf0);
 				b.insert(b.end(), d + p, d + std::min(p + size_t(l), end));

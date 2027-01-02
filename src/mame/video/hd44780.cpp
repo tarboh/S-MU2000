@@ -293,4 +293,22 @@ void hd44780_device::state(state_io &s)
 	s.v(m_num_line); s.v(m_char_size); s.v(m_data_len);
 	s.v(m_shift_on); s.v(m_display_on); s.v(m_cursor_on); s.v(m_blink_on);
 	s.v(m_nibble); s.v(m_ir); s.v(m_dr);
+
+	// S-MU2000: m_ac は m_ddram・m_cgram の番号にそのまま使う。行数と字の高さは render() の割り算と写す長さに使う
+	if (!s.writing()) {
+		const bool ram_ok = m_active_ram == DDRAM || m_active_ram == CGRAM;
+		const int ac_end = m_active_ram == CGRAM ? int(sizeof(m_cgram)) : int(sizeof(m_ddram));
+		if (!ram_ok || m_ac < 0 || m_ac >= ac_end || (m_direction != 1 && m_direction != -1) ||
+		    m_disp_shift < 0 || m_disp_shift >= 0x50 || (m_num_line != 1 && m_num_line != 2) ||
+		    (m_char_size != 8 && m_char_size != 10) || (m_data_len != 4 && m_data_len != 8)) {
+			m_ac = 0;
+			m_active_ram = DDRAM;
+			m_direction = 1;
+			m_disp_shift = 0;
+			m_num_line = 1;
+			m_char_size = 8;
+			m_data_len = 8;
+			s.reject("lcd");
+		}
+	}
 }

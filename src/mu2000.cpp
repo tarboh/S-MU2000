@@ -4508,6 +4508,11 @@ void mu2000::state(state_io &s)
 	s.v(m_enc_pending); s.v(m_enc_high); s.v(m_pe);
 	s.arr(m_sci_irq);
 	s.v(m_cycle_debt);
+	// 1 サンプルごとに 44100 で割った余り。大きな値だと、戻した直後の 1 サンプルで CPU を終わりなく回して固まる
+	if (!s.writing() && m_cycle_debt >= 44100) {
+		m_cycle_debt = 0;
+		s.reject("panel");
+	}
 	// **前のサンプルからのはみ出し**。これが無いと、戻した直後の 1 サンプルで
 	// CPU の回す量が数サイクルずれる
 	s.v(m_overrun);
