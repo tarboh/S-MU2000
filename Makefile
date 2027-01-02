@@ -1467,6 +1467,19 @@ check-lcdfont-table: $(BUILD)/lcdfont_table_test$(EXE)
 	$(PYTHON) tools/gen_lcdfont_table.py --check
 	$(WINE) $(BUILD)/lcdfont_table_test$(EXE) art/lcdfont.txt
 
+# The panel's pictures must leave the GPU when they are replaced and when the
+# window closes. A stand-in backend, so no window, no GPU and no ROM.
+$(BUILD)/textures_test$(EXE): tools/test_textures.cpp src/ui/svg.cpp src/ui/png.cpp src/ui/svg.h src/ui/tex.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -I third_party/imgui -I third_party/earcut.hpp/include -o $@ \
+	    tools/test_textures.cpp src/ui/svg.cpp src/ui/png.cpp \
+	    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp \
+	    third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp $(LDFLAGS)
+
+.PHONY: check-textures
+check-textures: $(BUILD)/textures_test$(EXE)
+	$(WINE) $(BUILD)/textures_test$(EXE)
+
 .PHONY: check-settings
 check-settings: $(BUILD)/settings_test$(EXE) $(BUILD)/midi_routing_test$(EXE)
 	$(WINE) $(BUILD)/settings_test$(EXE)

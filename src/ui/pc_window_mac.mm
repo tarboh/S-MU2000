@@ -635,8 +635,8 @@ void pc_window::destroy()
 {
 	if (m_imgui) {
 		ImGui::SetCurrentContext(m_imgui);
-		ui::im::drop_user_textures();  // this window's own pictures (ui/tex.h; issue #224)
 		ImGui_ImplMetal_Shutdown();
+		ui::im::drop_user_textures();  // this window's own pictures (ui/tex.h; issue #224)
 		ImGui::DestroyContext(m_imgui);
 		m_imgui = nullptr;
 	}

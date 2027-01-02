@@ -37,6 +37,13 @@ namespace ui {
 class svg_art
 {
 public:
+	svg_art() = default;
+	// The texture is owned through a bare pointer (m_cache.gpu), so it has to be
+	// let go here; without this every picture that was replaced stayed on the GPU
+	~svg_art() { release_gpu(); }
+	svg_art(const svg_art &) = delete;
+	svg_art &operator=(const svg_art &) = delete;
+
 	// 名前が .png で終われば画像として読む（下の「画像のとき」）
 	bool load_file(const std::string &path);
 	bool load_text(const std::string &text);

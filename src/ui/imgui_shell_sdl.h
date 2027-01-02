@@ -103,9 +103,9 @@ inline void sdl_stop(sdl_state &st)
 	if (!st.ctx)
 		return;
 	ImGui::SetCurrentContext(st.ctx);
-	im::drop_user_textures();      // the panel's textures, see imgui_shell.h
 	ImGui_ImplSDLGPU3_Shutdown();
 	ImGui_ImplSDL3_Shutdown();
+	im::drop_user_textures();      // the panel's textures, see imgui_shell.h
 	ImGui::DestroyContext(st.ctx);
 	st.ctx = nullptr;
 	st.fonts = im::fonts{};
