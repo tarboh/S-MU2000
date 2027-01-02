@@ -44,7 +44,7 @@ request — plug-ins stay headless (generic UI) until a later phase; the shared
   at all, at 30 fps for a ~1400×360 window. Text goes through `cairo-ft` +
   fontconfig (DejaVu/Noto fallback for "Segoe UI", same caveat as macOS).
 * **PC editor windows: Dear ImGui views (shared) + SDL3 shell.**
-  `third_party/imgui` is 1.92.9b, which ships `imgui_impl_sdl3` and, as the
+  `third_party/imgui` is 1.93.1, which ships `imgui_impl_sdl3` and, as the
   renderer, `imgui_impl_sdlgpu3`; vendor those unmodified, like the
   win32/dx11/metal backends already there. Upstream prefers SDL_gpu over
   SDL_Renderer where both exist (its `docs/BACKENDS.md` says so), so the
