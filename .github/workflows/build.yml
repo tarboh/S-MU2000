@@ -185,5 +185,6 @@ jobs:
           msystem: mingw32
           update: true
           # mingw-w64-i686-make は MSYS2 の 32bit の配布から外された（2026-10-25）。使うのは MSYS の make
-          install: mingw-w64-i686-toolchain mingw-w64-i686-python make
+          # mingw-w64-i686-python も外された（2026-12 末）。make all は python を使わないので、入れない
+          install: mingw-w64-i686-toolchain make
       - run: make -j$(nproc) all
